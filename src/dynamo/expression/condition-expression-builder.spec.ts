@@ -1,4 +1,5 @@
-import { ComplexModel } from '../../../test/models'
+import { ModelWithNullValues } from '../../../test/models/model-with-null-values.model'
+import { ComplexModel, ModelWithABunchOfIndexes } from '../../../test/models'
 import { Form, FormId, formIdMapper, FormType } from '../../../test/models/real-world'
 import { CollectionProperty } from '../../decorator/impl/collection/collection-property.decorator'
 import { PartitionKey } from '../../decorator/impl/key/partition-key.decorator'
@@ -31,31 +32,79 @@ class MyModel {
 }
 
 describe('expressions', () => {
-  it('deep filter', () => {
-    const arr = [5, 'bla', undefined]
-    const obj = [
-      { street: 'street', zip: 1524 },
-      undefined,
-      [undefined, { name: undefined, age: 25 }],
-      [undefined, undefined, {}],
-      {},
-      [],
-      { blub: undefined, other: undefined },
-      { emptyArr: [] },
-      new Set(arr),
-    ]
+  describe('deep filter', () => {
+    it('should remove items not satisfying the filterFn', () => {
+      const arr = [5, 'bla', undefined]
+      const obj = [
+        { street: 'street', zip: 1524 },
+        undefined,
+        [undefined, { name: undefined, age: 25 }],
+        [undefined, undefined, {}],
+        {},
+        [],
+        { blub: undefined, other: undefined },
+        { emptyArr: [] },
+        new Set(arr),
+      ]
 
-    const filteredObj = deepFilter(obj, (item) => item !== undefined)
-    expect(filteredObj).toEqual([
-      { street: 'street', zip: 1524 },
-      [{ age: 25 }],
-      [{}],
-      {},
-      [],
-      {},
-      { emptyArr: [] },
-      new Set([arr[0], arr[1]]),
-    ])
+      expect(deepFilter(obj, (item) => item !== undefined)).toEqual([
+        { street: 'street', zip: 1524 },
+        [{ age: 25 }],
+        [{}],
+        {},
+        [],
+        {},
+        { emptyArr: [] },
+        new Set([arr[0], arr[1]]),
+      ])
+    })
+
+    it('should keep null values', () => {
+      const obj = [null, { a: null, b: undefined }, [null, undefined], new Set([undefined])]
+      expect(deepFilter(obj, (item) => item !== undefined)).toEqual([null, { a: null }, [null], new Set()])
+    })
+  })
+
+  it('equals null', () => {
+    const condition = buildFilterExpression('name', '=', [null], undefined, metadataForModel(ModelWithNullValues))
+    expect(condition.statement).toBe('#name = :name')
+    expect(condition.attributeValues).toEqual({ ':name': { NULL: true } })
+  })
+
+  it('not equals null', () => {
+    const condition = buildFilterExpression('name', '<>', [null], undefined, undefined)
+    expect(condition.statement).toBe('#name <> :name')
+    expect(condition.attributeValues).toEqual({ ':name': { NULL: true } })
+  })
+
+  describe('null value on index key', () => {
+    it.each(<Array<[string, ConditionOperator, string, any]>>[
+      ['GSI partition key', '=', 'gsiPk', metadataForModel(ModelWithNullValues)],
+      ['GSI partition key', '<>', 'gsiPk', metadataForModel(ModelWithNullValues)],
+      ['GSI partition key', '=', 'active', metadataForModel(ModelWithABunchOfIndexes)],
+      ['LSI sort key', '=', 'count', metadataForModel(ModelWithABunchOfIndexes)],
+    ])('should map null to NULL on %s (%s %s)', (_, operator, attributePath, metadata) => {
+      const condition = buildFilterExpression(attributePath, operator, [null], undefined, metadata)
+      expect(condition.statement).toBe(`#${attributePath} ${operator} :${attributePath}`)
+      expect(condition.attributeValues).toEqual({ [`:${attributePath}`]: { NULL: true } })
+    })
+  })
+
+  describe('IN with null', () => {
+    it.each(['gsiPk', 'name'])('should map null to NULL (%s)', (attributePath) => {
+      const condition = buildFilterExpression(
+        attributePath,
+        'IN',
+        [[null, 'a']],
+        undefined,
+        metadataForModel(ModelWithNullValues),
+      )
+      expect(condition.statement).toBe(`#${attributePath} IN (:${attributePath}_0, :${attributePath}_1)`)
+      expect(condition.attributeValues).toEqual({
+        [`:${attributePath}_0`]: { NULL: true },
+        [`:${attributePath}_1`]: { S: 'a' },
+      })
+    })
   })
 
   it('use property metadata', () => {
