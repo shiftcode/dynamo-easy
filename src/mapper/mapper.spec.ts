@@ -11,6 +11,7 @@ import {
   Employee,
   Gift,
   Id,
+  ModelWithABunchOfIndexes,
   ModelWithCustomMapperAndDefaultValue,
   ModelWithCustomMapperModel,
   ModelWithDateAsHashKey,
@@ -38,6 +39,11 @@ import {
   ModelWithNestedModelWithCustomMapper,
   NestedModelWithCustomMapper,
 } from '../../test/models/model-with-nested-model-with-custom-mapper.model'
+import {
+  bigIntMapper,
+  ModelWithCustomMapperOnUnionType,
+  ModelWithNullValues,
+} from '../../test/models/model-with-null-values.model'
 import { NestedComplexModel } from '../../test/models/nested-complex.model'
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
 import { metadataForModel } from '../decorator/metadata/metadata-for-model.function'
@@ -110,13 +116,9 @@ describe('Mapper', () => {
         expect(attrValue.S).toBe('first')
       })
 
-      it('enum (propertyMetadata -> no enum decorator)', () => {
-        const attrValue: Attribute = <MapAttribute>toDbOne(Type.FirstType, <any>{
-          typeInfo: { type: Object },
-        })!
-        expect(attrValue).toBeDefined()
-        expect(keyOf(attrValue)).toBe('M')
-        expect(attrValue.M).toEqual({})
+      it('enum (propertyMetadata with design type Object -> type derived from value)', () => {
+        const attrValue = toDbOne(Type.FirstType, <any>{ typeInfo: { type: Object } })
+        expect(attrValue).toEqual({ N: `${Type.FirstType}` })
       })
 
       it('array -> L(ist) (no explicit type)', () => {
@@ -177,7 +179,7 @@ describe('Mapper', () => {
         const employee1 = <MapAttribute<Employee>>attrValue.L[0]
         expect(employee1).toBeDefined()
         expect(keyOf(employee1)).toBe('M')
-        expect(Object.keys(employee1.M).length).toBe(2)
+        expect(Object.keys(employee1.M).length).toBe(3)
         expect(employee1.M.name).toBeDefined()
         expect(keyOf(employee1.M.name)).toBe('S')
         expect((<StringAttribute>employee1.M.name).S).toBe('max')
@@ -185,6 +187,8 @@ describe('Mapper', () => {
         expect(employee1.M.age).toBeDefined()
         expect(keyOf(employee1.M.age)).toBe('N')
         expect((<NumberAttribute>employee1.M.age).N).toBe('25')
+
+        expect(employee1.M.sortedSet).toEqual({ NULL: true })
       })
 
       it('heterogenous Set without decorator should throw', () => {
@@ -1088,6 +1092,127 @@ describe('Mapper', () => {
       const key = toKey(partial, ModelWithCustomMapperModel)
       expect(key).toEqual({
         id: { S: Id.unparse(partial.id) },
+      })
+    })
+  })
+  describe('null values', () => {
+    const item: ModelWithNullValues = {
+      id: 'id',
+      name: null,
+      age: null,
+      nested: { name: null },
+      nestedList: [{ name: null }, null],
+      customId: null,
+      untyped: { a: null, b: [null] },
+    }
+    const attributes: Attributes<ModelWithNullValues> = {
+      id: { S: 'id' },
+      name: { NULL: true },
+      renamed_age: { NULL: true },
+      nested: { M: { name: { NULL: true } } },
+      nestedList: { L: [{ M: { name: { NULL: true } } }, { NULL: true }] },
+      customId: { NULL: true },
+      untyped: { M: { a: { NULL: true }, b: { L: [{ NULL: true }] } } },
+    }
+
+    it('toDb maps null to NULL (also for explicitly typed, nested, list items and custom mapper properties)', () => {
+      expect(toDb(item, ModelWithNullValues)).toEqual(attributes)
+    })
+
+    it('toDb maps null to NULL without model', () => {
+      expect(toDb({ a: null, b: { c: null } })).toEqual({ a: { NULL: true }, b: { M: { c: { NULL: true } } } })
+    })
+
+    it('toDb still ignores undefined values', () => {
+      expect(toDb(<any>{ id: 'id', name: undefined }, ModelWithNullValues)).toEqual({ id: { S: 'id' } })
+    })
+
+    it('fromDb maps NULL to null', () => {
+      expect(fromDb(attributes, ModelWithNullValues)).toEqual(item)
+    })
+
+    it('fromDbOne maps NULL to null regardless of explicit type', () => {
+      const meta = metadataForModel(ModelWithNullValues).forProperty('name')
+      expect(fromDbOne({ NULL: true }, meta)).toBeNull()
+    })
+
+    describe('index key value', () => {
+      it('toDb omits undefined GSI and LSI key values (item is not part of the sparse index)', () => {
+        const createdAt = new Date('2026-01-01T00:00:00.000Z')
+        expect(
+          toDb(<any>{ id: 'id', createdAt, active: undefined, count: undefined }, ModelWithABunchOfIndexes),
+        ).toEqual({ myId: { S: 'id' }, createdAt: { S: createdAt.toISOString() } })
+      })
+
+      it.each([
+        ['GSI key', { id: 'id', gsiPk: null }, ModelWithNullValues],
+        ['LSI key', { id: 'id', createdAt: new Date(), count: null }, ModelWithABunchOfIndexes],
+      ])('toDb throws for null %s (index key values must be S, N or B)', (_, item, modelConstructor) => {
+        expect(() => toDb(<any>item, <any>modelConstructor)).toThrow(
+          /is an index key and can't be null, use undefined to omit it instead/,
+        )
+      })
+
+      it('toDb throws for null value of a property which is primary and index key', () => {
+        expect(() => toDb(<any>{ id: 'id', createdAt: null }, ModelWithABunchOfIndexes)).toThrow(
+          'createdAt is null but is a RANGE key',
+        )
+      })
+
+      it('toDbOne maps null to NULL (used by expressions)', () => {
+        const meta = metadataForModel(ModelWithNullValues).forProperty('gsiPk')
+        expect(toDbOne(null, meta)).toEqual({ NULL: true })
+      })
+    })
+
+    it('null key value throws', () => {
+      const meta = metadataForModel(ModelWithNullValues).forProperty('id')
+      expect(() => toDbOne(null, meta)).toThrow()
+      expect(() => toDb(<any>{ id: null }, ModelWithNullValues)).toThrow()
+    })
+
+    describe('custom mapper on property with union with null (resulting in design type Object)', () => {
+      const counterMeta = metadataForModel(ModelWithCustomMapperOnUnionType).forProperty('counter')
+      const customIdMeta = metadataForModel(ModelWithCustomMapperOnUnionType).forProperty('customId')
+
+      afterEach(() => jest.restoreAllMocks())
+
+      it('toDb calls the custom mapper with propertyMetadata (value type not detectable by typeOf)', () => {
+        const toDbSpy = jest.spyOn(bigIntMapper, 'toDb')
+        toDb({ id: 'id', counter: BigInt(42) }, ModelWithCustomMapperOnUnionType)
+        expect(toDbSpy).toHaveBeenCalledTimes(1)
+        expect(toDbSpy).toHaveBeenCalledWith(BigInt(42), counterMeta)
+      })
+
+      it('toDb calls the custom mapper with propertyMetadata (value type detectable by typeOf)', () => {
+        const toDbSpy = jest.spyOn(IdMapper, 'toDb')
+        const id = new Id(7, 2018)
+        toDb({ id: 'id', counter: null, customId: id }, ModelWithCustomMapperOnUnionType)
+        expect(toDbSpy).toHaveBeenCalledTimes(1)
+        expect(toDbSpy).toHaveBeenCalledWith(id, customIdMeta)
+      })
+
+      it('toDbOne calls the custom mapper with propertyMetadata', () => {
+        const toDbSpy = jest.spyOn(bigIntMapper, 'toDb')
+        toDbOne(BigInt(42), counterMeta)
+        expect(toDbSpy).toHaveBeenCalledTimes(1)
+        expect(toDbSpy).toHaveBeenCalledWith(BigInt(42), counterMeta)
+      })
+
+      it('fromDb calls the custom mapper with propertyMetadata', () => {
+        const fromDbSpy = jest.spyOn(bigIntMapper, 'fromDb')
+        fromDb({ id: { S: 'id' }, counter: { S: '42' } }, ModelWithCustomMapperOnUnionType)
+        expect(fromDbSpy).toHaveBeenCalledTimes(1)
+        expect(fromDbSpy).toHaveBeenCalledWith({ S: '42' }, counterMeta)
+      })
+
+      it('null does not call the custom mapper', () => {
+        const toDbSpy = jest.spyOn(bigIntMapper, 'toDb')
+        const fromDbSpy = jest.spyOn(bigIntMapper, 'fromDb')
+        toDb({ id: 'id', counter: null }, ModelWithCustomMapperOnUnionType)
+        fromDb({ id: { S: 'id' }, counter: { NULL: true } }, ModelWithCustomMapperOnUnionType)
+        expect(toDbSpy).not.toHaveBeenCalled()
+        expect(fromDbSpy).not.toHaveBeenCalled()
       })
     })
   })

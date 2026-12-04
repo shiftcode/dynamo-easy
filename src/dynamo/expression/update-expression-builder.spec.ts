@@ -1,4 +1,5 @@
-import { SimpleWithPartitionKeyModel, UpdateModel } from '../../../test/models'
+import { ModelWithNullValues } from '../../../test/models/model-with-null-values.model'
+import { ModelWithABunchOfIndexes, SimpleWithPartitionKeyModel, UpdateModel } from '../../../test/models'
 import { SpecialCasesModel } from '../../../test/models/special-cases-model.model'
 import { metadataForModel } from '../../decorator/metadata/metadata-for-model.function'
 import { UpdateActionDef } from './type/update-action-def'
@@ -6,6 +7,67 @@ import { buildUpdateExpression } from './update-expression-builder'
 
 describe('buildUpdateExpression', () => {
   const metaDataS = metadataForModel(SimpleWithPartitionKeyModel)
+
+  it('should set null value as NULL attribute', () => {
+    const exp = buildUpdateExpression(
+      'name',
+      new UpdateActionDef('SET', 'set'),
+      [null],
+      [],
+      metadataForModel(ModelWithNullValues),
+    )
+    expect(exp).toEqual({
+      attributeNames: { '#name': 'name' },
+      attributeValues: { ':name': { NULL: true } },
+      statement: '#name = :name',
+      type: 'SET',
+    })
+  })
+
+  describe('null value on index key', () => {
+    const op = new UpdateActionDef('SET', 'set')
+
+    it.each([
+      ['GSI partition key', 'gsiPk', metadataForModel(ModelWithNullValues)],
+      ['GSI partition key', 'active', metadataForModel(ModelWithABunchOfIndexes)],
+      ['LSI sort key', 'count', metadataForModel(ModelWithABunchOfIndexes)],
+    ])('should map null to NULL for set(null) on %s %s', (_, attributePath, metadata) => {
+      const exp = buildUpdateExpression(attributePath, op, [null], [], <any>metadata)
+      expect(exp).toEqual({
+        attributeNames: { [`#${attributePath}`]: attributePath },
+        attributeValues: { [`:${attributePath}`]: { NULL: true } },
+        statement: `#${attributePath} = :${attributePath}`,
+        type: 'SET',
+      })
+    })
+
+    it('should map null to NULL for set(null, true) (if_not_exists) on index key', () => {
+      const exp = buildUpdateExpression('gsiPk', op, [null, true], [], metadataForModel(ModelWithNullValues))
+      expect(exp).toEqual({
+        attributeNames: { '#gsiPk': 'gsiPk' },
+        attributeValues: { ':gsiPk': { NULL: true } },
+        statement: '#gsiPk = if_not_exists(#gsiPk, :gsiPk)',
+        type: 'SET',
+      })
+    })
+
+    it('should build remove expression for index key', () => {
+      const exp = buildUpdateExpression(
+        'gsiPk',
+        new UpdateActionDef('REMOVE', 'remove'),
+        [],
+        [],
+        metadataForModel(ModelWithNullValues),
+      )
+      expect(exp).toEqual({
+        attributeNames: { '#gsiPk': 'gsiPk' },
+        attributeValues: {},
+        statement: '#gsiPk',
+        type: 'REMOVE',
+      })
+    })
+  })
+
   const metaDataU = metadataForModel(UpdateModel)
 
   it('should throw when operation.action is unknown', () => {
