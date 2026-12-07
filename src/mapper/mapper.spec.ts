@@ -50,6 +50,7 @@ import { metadataForModel } from '../decorator/metadata/metadata-for-model.funct
 import { PropertyMetadata } from '../decorator/metadata/property-metadata.model'
 import { createKeyAttributes, createToKeyFn, fromDb, fromDbOne, toDb, toDbOne, toKey } from './mapper'
 import {
+  $UnknownAttribute,
   Attribute,
   Attributes,
   BooleanAttribute,
@@ -1213,6 +1214,75 @@ describe('Mapper', () => {
         fromDb({ id: { S: 'id' }, counter: { NULL: true } }, ModelWithCustomMapperOnUnionType)
         expect(toDbSpy).not.toHaveBeenCalled()
         expect(fromDbSpy).not.toHaveBeenCalled()
+      })
+    })
+  })
+
+  /**
+   * the SDK v3 returns `{ $unknown: [type, value] }` for attribute value types it doesn't know (yet)
+   * - no model / undecorated property: warn and ignore (property undefined, list position kept as undefined)
+   * - decorated property: throw
+   */
+  describe('$unknown attribute values from db', () => {
+    const unknownAttr: $UnknownAttribute = { $unknown: ['FOO', 'bar'] }
+
+    describe('without model or undecorated property (ignored)', () => {
+      it('ignores top-level $unknown attribute', () => {
+        expect(fromDb({ id: { S: 'id' }, other: unknownAttr })).toStrictEqual({ id: 'id' })
+      })
+
+      it('ignores $unknown attribute nested in map', () => {
+        expect(fromDb({ id: { S: 'id' }, map: { M: { a: { S: 'a' }, other: unknownAttr } } })).toStrictEqual({
+          id: 'id',
+          map: { a: 'a' },
+        })
+      })
+
+      it('keeps position of $unknown attribute in list as undefined', () => {
+        expect(fromDb({ id: { S: 'id' }, list: { L: [unknownAttr, { S: 'a' }] } })).toStrictEqual({
+          id: 'id',
+          list: [undefined, 'a'],
+        })
+      })
+
+      it('ignores $unknown attribute for property not defined on model', () => {
+        expect(fromDb({ id: { S: 'id' }, notOnModel: unknownAttr }, ModelWithNullValues)).toStrictEqual({
+          id: 'id',
+        })
+      })
+
+      it('ignores $unknown attribute for non-decorated property', () => {
+        expect(fromDb({ id: { S: 'id' }, untyped: unknownAttr }, ModelWithNullValues)).toStrictEqual({ id: 'id' })
+      })
+
+      it('ignores $unknown attribute nested in non-decorated property', () => {
+        expect(
+          fromDb({ id: { S: 'id' }, untyped: { M: { a: unknownAttr, b: { L: [unknownAttr] } } } }, ModelWithNullValues),
+        ).toStrictEqual({ id: 'id', untyped: { b: [undefined] } })
+      })
+
+      it('fromDbOne returns undefined for $unknown attribute without property metadata', () => {
+        expect(fromDbOne(unknownAttr)).toBeUndefined()
+      })
+    })
+
+    describe('decorated property (throws)', () => {
+      it.each([
+        ['decorated property', { name: unknownAttr }, 'name'],
+        ['renamed property', { renamed_age: unknownAttr }, 'renamed_age'],
+        ['property with custom mapper', { customId: unknownAttr }, 'customId'],
+        ['nested model', { nested: { M: { name: unknownAttr } } }, 'nested.name'],
+        ['list of nested models', { nestedList: { L: [{ M: { name: { S: 'a' } } }, unknownAttr] } }, 'nestedList[1]'],
+        ['property of model in list', { nestedList: { L: [{ M: { name: unknownAttr } }] } }, 'nestedList[0].name'],
+      ])('throws for $unknown attribute in %s', (_, attributes, path) => {
+        expect(() => fromDb({ id: { S: 'id' }, ...attributes }, ModelWithNullValues)).toThrow(
+          `unknown attribute value type 'FOO' at '${path}'`,
+        )
+      })
+
+      it('fromDbOne throws for $unknown attribute with property metadata', () => {
+        const meta = metadataForModel(ModelWithNullValues).forProperty('name')
+        expect(() => fromDbOne(unknownAttr, meta)).toThrow(`unknown attribute value type 'FOO' at 'name'`)
       })
     })
   })
