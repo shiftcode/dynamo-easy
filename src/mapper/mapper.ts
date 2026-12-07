@@ -18,7 +18,7 @@ import { Attribute, Attributes, NullAttribute } from './type/attribute.type'
 import { Binary } from './type/binary.type'
 import { NullType } from './type/null.type'
 import { UndefinedType } from './type/undefined.type'
-import { getPropertyPath, typeOf, typeOfFromDb } from './util'
+import { assertNoUnknownAttribute, getPropertyPath, isUnknownAttribute, typeOf, typeOfFromDb } from './util'
 
 /**
  * @hidden
@@ -302,6 +302,8 @@ export function fromDb<T>(attributeMap: Attributes<T>, modelConstructor?: ModelC
         /*
          * 3a) property metadata is defined
          */
+        // unknown attribute value types can't be mapped to a decorated property
+        assertNoUnknownAttribute(attributeValue, attributeName)
         if (propertyMetadata.mapper && !isNullAttribute(attributeValue)) {
           // custom mapper
           modelValue = propertyMetadata.mapper().fromDb(attributeValue, propertyMetadata)
@@ -329,6 +331,14 @@ export function fromDbOne<T>(attributeValue: Attribute, propertyMetadata?: Prope
   if (isNullAttribute(attributeValue)) {
     // NULL is always mapped to null (regardless of explicit type)
     return <T>NullMapper.fromDb(attributeValue)
+  }
+  if (isUnknownAttribute(attributeValue)) {
+    if (propertyMetadata) {
+      assertNoUnknownAttribute(attributeValue, propertyMetadata.nameDb)
+    }
+    // without property metadata there is no expected type -> ignore
+    logger.warn(`ignoring attribute value of unknown type '${attributeValue.$unknown[0]}'`, null, { attributeValue })
+    return <T>(<unknown>undefined)
   }
   const explicitType: AttributeValueType | null = hasType(propertyMetadata) ? propertyMetadata.typeInfo.type : null
   const type: AttributeValueType = explicitType || typeOfFromDb(attributeValue)

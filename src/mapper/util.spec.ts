@@ -1,12 +1,15 @@
 import { Employee } from '../../test/models'
 import { NullType } from './type/null.type'
+import { $UnknownAttribute, Attribute } from './type/attribute.type'
 import { UndefinedType } from './type/undefined.type'
 import {
+  assertNoUnknownAttribute,
   detectCollectionTypeFromValue,
   detectType,
   isCollection,
   isHomogeneous,
   isNode,
+  isUnknownAttribute,
   isSet,
   typeName,
   typeOf,
@@ -323,6 +326,66 @@ describe('Util', () => {
         expect(homogeneous).toBeFalsy()
         expect(type).toBeUndefined()
       })
+    })
+  })
+
+  describe('isUnknownAttribute', () => {
+    it('returns true for $unknown attribute', () => {
+      expect(isUnknownAttribute({ $unknown: ['FOO', 'bar'] })).toBe(true)
+    })
+
+    it.each<[string, Attribute | null | undefined]>([
+      ['null', null],
+      ['undefined', undefined],
+      ['S', { S: 'foo' }],
+      ['N', { N: '1' }],
+      ['BOOL', { BOOL: false }],
+      ['NULL', { NULL: true }],
+      ['SS', { SS: ['foo'] }],
+      ['M', { M: { a: { $unknown: ['FOO', 'bar'] } } }],
+      ['L', { L: [{ $unknown: ['FOO', 'bar'] }] }],
+    ])('returns false for %s (does not look into nested values)', (_, attributeValue) => {
+      expect(isUnknownAttribute(attributeValue)).toBe(false)
+    })
+  })
+
+  describe('assertNoUnknownAttribute', () => {
+    const unknownAttr: $UnknownAttribute = { $unknown: ['FOO', 'bar'] }
+
+    it.each<[string, Attribute]>([
+      ['S', { S: 'foo' }],
+      ['N', { N: '1' }],
+      ['BOOL', { BOOL: true }],
+      ['NULL', { NULL: true }],
+      ['SS', { SS: ['foo'] }],
+      ['NS', { NS: ['1'] }],
+      ['empty M', { M: {} }],
+      ['empty L', { L: [] }],
+      ['nested M and L', { M: { a: { L: [{ S: 'a' }, { M: { b: { N: '1' } } }] } } }],
+    ])('does not throw for %s', (_, attributeValue) => {
+      expect(() => {
+        assertNoUnknownAttribute(attributeValue, 'prop')
+      }).not.toThrow()
+    })
+
+    it('throws with type and path for $unknown attribute', () => {
+      expect(() => {
+        assertNoUnknownAttribute(unknownAttr, 'prop')
+      }).toThrow(
+        "unknown attribute value type 'FOO' at 'prop' (not supported by the used @aws-sdk/client-dynamodb version)",
+      )
+    })
+
+    it.each<[string, Attribute, string]>([
+      ['M', { M: { a: { S: 'a' }, b: unknownAttr } }, 'prop.b'],
+      ['L', { L: [{ S: 'a' }, unknownAttr] }, 'prop[1]'],
+      ['L in M', { M: { a: { L: [unknownAttr] } } }, 'prop.a[0]'],
+      ['M in L', { L: [{ M: { a: { S: 'a' } } }, { M: { b: unknownAttr } }] }, 'prop[1].b'],
+      ['deeply nested', { M: { a: { L: [{ M: { b: { L: [{ S: 'x' }, unknownAttr] } } }] } } }, 'prop.a[0].b[1]'],
+    ])('throws with path for $unknown attribute nested in %s', (_, attributeValue, path) => {
+      expect(() => {
+        assertNoUnknownAttribute(attributeValue, 'prop')
+      }).toThrow(`unknown attribute value type 'FOO' at '${path}'`)
     })
   })
 })
