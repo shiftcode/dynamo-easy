@@ -4,12 +4,19 @@ describe('PromiseDelay', () => {
   const myVal = { myVal: true }
   const delay = 300
 
-  it('should delay a promise value', async () => {
-    const startTime = Date.now()
-    const result = await Promise.resolve(myVal).then(promiseDelay(delay))
-    const endTime = Date.now()
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
 
-    expect(result).toEqual(myVal)
-    expect(endTime - startTime >= delay).toBeTruthy()
+  it('should delay a promise value', async () => {
+    const resolved = jest.fn()
+    const promise = promiseDelay<typeof myVal>(delay)(myVal).then(resolved)
+
+    jest.advanceTimersByTime(delay - 1)
+    await Promise.resolve()
+    expect(resolved).not.toHaveBeenCalled()
+
+    jest.advanceTimersByTime(1)
+    await promise
+    expect(resolved).toHaveBeenCalledWith(myVal)
   })
 })
