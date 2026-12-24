@@ -1,4 +1,5 @@
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
+import { BatchGetUnprocessedKeysError } from './batch-get-unprocessed-keys.error'
 import { batchGetItemsFetchAll, combineBatchGetResponses, hasUnprocessedKeys } from './batch-get-utils'
 
 describe('batch-get utils', () => {
@@ -61,6 +62,31 @@ describe('batch-get utils', () => {
         'max retries',
       )
       expect(sendMock).toHaveBeenCalledTimes(3)
+    })
+
+    it('should reject with an error containing the unprocessed keys and the items fetched so far', async () => {
+      const sendMock = jest
+        .fn()
+        .mockResolvedValueOnce({ ...unprocessed, Responses: { tableA: [{ id: { S: 'id-1' } }] } })
+        .mockResolvedValueOnce({ ...unprocessed, Responses: { tableB: [{ id: { S: 'id-2' } }] } })
+        .mockResolvedValueOnce({ ...unprocessed, Responses: { tableA: [{ id: { S: 'id-3' } }] } })
+      const error: unknown = await batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, timer(), 0, 0, 2).catch(
+        (err: unknown) => err,
+      )
+      expect(error).toBeInstanceOf(BatchGetUnprocessedKeysError)
+      expect((<BatchGetUnprocessedKeysError>error).unprocessedKeys).toEqual(unprocessed.UnprocessedKeys)
+      expect((<BatchGetUnprocessedKeysError>error).responses).toEqual({
+        tableA: [{ id: { S: 'id-1' } }, { id: { S: 'id-3' } }],
+        tableB: [{ id: { S: 'id-2' } }],
+      })
+      expect((<BatchGetUnprocessedKeysError>error).message).toBe(
+        'batch get: 1 unprocessed key(s) left after max retries',
+      )
+    })
+
+    it('should not swallow other errors of follow-up requests', async () => {
+      const sendMock = jest.fn().mockResolvedValueOnce(unprocessed).mockRejectedValueOnce(new Error('network'))
+      await expect(batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, timer(), 0, 0, 2)).rejects.toThrow('network')
     })
 
     it('should cap the delay at maxDelay', async () => {

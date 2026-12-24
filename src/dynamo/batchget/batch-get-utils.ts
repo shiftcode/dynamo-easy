@@ -3,6 +3,7 @@
  */
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
 import { promiseDelay } from '../../helper/promise-delay.function'
+import { BatchGetUnprocessedKeysError } from './batch-get-unprocessed-keys.error'
 import { BATCH_GET_DEFAULT_MAX_DELAY, BATCH_GET_DEFAULT_MAX_RETRIES } from './batch-get.const'
 
 /**
@@ -16,7 +17,7 @@ import { BATCH_GET_DEFAULT_MAX_DELAY, BATCH_GET_DEFAULT_MAX_RETRIES } from './ba
  * @param backoffTimer used to determine how many time slots the follow-up request should be delayed
  * @param throttleTimeSlot used to calculate the effective wait time
  * @param maxDelay upper bound in ms for a single delay between follow-up requests
- * @param maxRetries max number of follow-up requests. rejects if there are still UnprocessedKeys afterwards
+ * @param maxRetries max number of follow-up requests. rejects with a {@link BatchGetUnprocessedKeysError} if there are still UnprocessedKeys afterwards
  * @hidden
  */
 export function batchGetItemsFetchAll(
@@ -30,9 +31,7 @@ export function batchGetItemsFetchAll(
   return client.send(new DynamoDB.BatchGetItemCommand(params)).then((response) => {
     if (hasUnprocessedKeys(response)) {
       if (maxRetries <= 0) {
-        throw new Error(
-          `batchGetItemsFetchAll: still UnprocessedKeys after max retries: ${JSON.stringify(response.UnprocessedKeys)}`,
-        )
+        throw new BatchGetUnprocessedKeysError(response.UnprocessedKeys, response.Responses ?? {})
       }
       // in case of unprocessedKeys do a follow-up requests
       return (
@@ -44,7 +43,14 @@ export function batchGetItemsFetchAll(
             // call recursively batchGetItemsFetchAll with the returned UnprocessedItems params
             return batchGetItemsFetchAll(client, nextParams, backoffTimer, throttleTimeSlot, maxDelay, maxRetries - 1)
           })
-          .then(combineBatchGetResponses(response))
+          .then(combineBatchGetResponses(response), (err: unknown) => {
+            if (err instanceof BatchGetUnprocessedKeysError) {
+              // keep the items fetched by this request, the error only contains the ones of the follow-up requests
+              const combined = combineBatchGetResponses(response)({ Responses: err.responses })
+              throw new BatchGetUnprocessedKeysError(err.unprocessedKeys, combined.Responses ?? {})
+            }
+            throw err
+          })
       )
     }
     // no follow-up request necessary, return result

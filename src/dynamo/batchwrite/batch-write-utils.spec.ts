@@ -1,4 +1,5 @@
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
+import { BatchWriteUnprocessedItemsError } from './batch-write-unprocessed-items.error'
 import { batchWriteItemsWriteAll, hasUnprocessedItems } from './batch-write-utils'
 
 describe('batch-write-utils', () => {
@@ -15,6 +16,18 @@ describe('batch-write-utils', () => {
         'max retries',
       )
       expect(sendMock).toHaveBeenCalledTimes(3)
+    })
+
+    it('should reject with an error containing the unprocessed items', async () => {
+      const sendMock = jest.fn().mockResolvedValue(unprocessed)
+      const error: unknown = await batchWriteItemsWriteAll(<any>{ send: sendMock }, <any>{}, timer(), 0, 0, 1).catch(
+        (err: unknown) => err,
+      )
+      expect(error).toBeInstanceOf(BatchWriteUnprocessedItemsError)
+      expect((<BatchWriteUnprocessedItemsError>error).unprocessedItems).toEqual(unprocessed.UnprocessedItems)
+      expect((<BatchWriteUnprocessedItemsError>error).message).toBe(
+        'batch write: 1 unprocessed item(s) left after max retries',
+      )
     })
 
     it('should cap the delay at maxDelay', async () => {

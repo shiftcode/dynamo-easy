@@ -3,6 +3,7 @@
  */
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
 import { promiseDelay } from '../../helper/promise-delay.function'
+import { BatchWriteUnprocessedItemsError } from './batch-write-unprocessed-items.error'
 import { BATCH_WRITE_DEFAULT_MAX_DELAY, BATCH_WRITE_DEFAULT_MAX_RETRIES } from './batch-write.const'
 
 /**
@@ -16,7 +17,7 @@ import { BATCH_WRITE_DEFAULT_MAX_DELAY, BATCH_WRITE_DEFAULT_MAX_RETRIES } from '
  * @param backoffTimer used to determine how many time slots the follow-up request should be delayed
  * @param throttleTimeSlot used to calculate the effective wait time
  * @param maxDelay upper bound in ms for a single delay between follow-up requests
- * @param maxRetries max number of follow-up requests. rejects if there are still UnprocessedItems afterwards
+ * @param maxRetries max number of follow-up requests. rejects with a {@link BatchWriteUnprocessedItemsError} if there are still UnprocessedItems afterwards
  * @hidden
  */
 export function batchWriteItemsWriteAll(
@@ -30,9 +31,7 @@ export function batchWriteItemsWriteAll(
   return client.send(new DynamoDB.BatchWriteItemCommand(params)).then((response) => {
     if (hasUnprocessedItems(response)) {
       if (maxRetries <= 0) {
-        throw new Error(
-          `batchWriteItemsWriteAll: still UnprocessedItems after max retries: ${JSON.stringify(response.UnprocessedItems)}`,
-        )
+        throw new BatchWriteUnprocessedItemsError(response.UnprocessedItems)
       }
       // in case of unprocessedItems do a follow-up requests
       return (

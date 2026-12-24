@@ -112,6 +112,33 @@ const bufferMapper: MapperForType<Buffer, BinaryAttribute> = {
 hashes: Set<Buffer>
 ```
 
+### Batch requests give up after 10 follow-up requests
+
+`BatchGetRequest`, `BatchWriteRequest`, `BatchGetSingleTableRequest` and `BatchWriteSingleTableRequest` resend
+unprocessed keys / items with an exponential backoff (full jitter, a single delay is capped at 20 seconds). Previously
+this was repeated until everything was processed, now the request rejects after 10 follow-up requests:
+
+- batch write rejects with a `BatchWriteUnprocessedItemsError`. `unprocessedItems` contains the put / delete requests
+  per table which were not written, all other items were written.
+- batch get rejects with a `BatchGetUnprocessedKeysError`. `unprocessedKeys` contains the keys per table which were not
+  read, `responses` the items per table which were fetched until then.
+
+Both contain the raw DynamoDB attributes (use `fromDb` to map items) and can be used as `RequestItems` of a
+`BatchWriteItemCommand` / `BatchGetItemCommand`.
+
+```ts
+try {
+  await store.batchWrite().put(items).exec()
+} catch (err) {
+  if (err instanceof BatchWriteUnprocessedItemsError) {
+    // e.g. retry later
+    await client.send(new BatchWriteItemCommand({ RequestItems: err.unprocessedItems }))
+  } else {
+    throw err
+  }
+}
+```
+
 ## ✨ New features
 
 ### Binary attributes (`B`)
