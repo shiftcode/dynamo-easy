@@ -570,6 +570,13 @@ describe('expressions', () => {
           buildFilterExpression('myStringSet', '=', [new Set()], undefined, metadataForModel(ModelWithSet)),
         ).toThrow()
       })
+
+      it('should throw for IN with a list containing an empty Set', () => {
+        // attribute('tags').in(['a', new Set()])
+        expect(() => buildFilterExpression('tags', 'IN', [['a', new Set()]], undefined, undefined)).toThrow(
+          'must not map to an empty attribute value',
+        )
+      })
     })
   })
 })
