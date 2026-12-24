@@ -7,6 +7,7 @@ import { hasType, Key, PropertyMetadata } from '../decorator/metadata/property-m
 import { createOptModelLogger } from '../logger/logger'
 import { ModelConstructor } from '../model/model-constructor'
 import { MapperForType } from './for-type/base.mapper'
+import { BinaryMapper } from './for-type/binary.mapper'
 import { BooleanMapper } from './for-type/boolean.mapper'
 import { CollectionMapper } from './for-type/collection.mapper'
 import { NullMapper } from './for-type/null.mapper'
@@ -378,15 +379,18 @@ export function forType(type: AttributeValueType): MapperForType<any, Attribute>
         mapper = NullMapper
         break
       case Binary:
-        // The applications must encode binary values in base64-encoded format before sending them to DynamoDB.
-        // Upon receipt of these values,
-        // DynamoDB decodes the data into an unsigned byte array and uses that as the length of the binary attribute.
-        throw new Error('no mapper for binary type implemented yet')
+        mapper = BinaryMapper
+        break
       case UndefinedType:
         mapper = ObjectMapper
         break
       case Object:
       default:
+        if (type === Uint8Array) {
+          // explicit type (design type) of a decorated binary property
+          mapper = BinaryMapper
+          break
+        }
         // return ObjectMapper as default to support nested @Model decorated classes (nested complex classes)
         // just note that the property still needs @Property decoration to get the metadata of the complex type
         mapper = ObjectMapper

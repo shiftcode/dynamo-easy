@@ -112,6 +112,27 @@ const bufferMapper: MapperForType<Buffer, BinaryAttribute> = {
 hashes: Set<Buffer>
 ```
 
+## ✨ New features
+
+### Binary attributes (`B`)
+
+Single binary values are now mapped to the `B` attribute type and back, before only binary sets were supported.
+A `Uint8Array` value works without a decorator, as a decorated property, nested in objects and lists, as partition /
+sort key and as value in condition and update expressions. Values read from DynamoDB are always `Uint8Array`s.
+
+```ts
+@Model()
+class Document {
+  @PartitionKey()
+  id: Uint8Array
+
+  content: Uint8Array
+}
+```
+
+`Buffer` is not supported as declared type of a decorated property. Declare it as `Uint8Array`, or use a custom mapper
+to get `Buffer` instances (`@Property({ mapper: bufferMapper })`, see the breaking changes above).
+
 ## Useful Links
 
 - [Doc in Repo](https://github.com/aws/aws-sdk-js-v3)

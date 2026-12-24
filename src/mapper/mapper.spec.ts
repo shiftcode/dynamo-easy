@@ -46,12 +46,18 @@ import {
 } from '../../test/models/model-with-null-values.model'
 import { NestedComplexModel } from '../../test/models/nested-complex.model'
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
+import { ModelWithBinary } from '../../test/models/model-with-binary.model'
+import { PartitionKey } from '../decorator/impl/key/partition-key.decorator'
+import { Model } from '../decorator/impl/model/model.decorator'
+import { Property } from '../decorator/impl/property/property.decorator'
 import { metadataForModel } from '../decorator/metadata/metadata-for-model.function'
 import { PropertyMetadata } from '../decorator/metadata/property-metadata.model'
+import { MapperForType } from './for-type/base.mapper'
 import { createKeyAttributes, createToKeyFn, fromDb, fromDbOne, toDb, toDbOne, toKey } from './mapper'
 import {
   Attribute,
   Attributes,
+  BinaryAttribute,
   BooleanAttribute,
   ListAttribute,
   MapAttribute,
@@ -1213,6 +1219,100 @@ describe('Mapper', () => {
         fromDb({ id: { S: 'id' }, counter: { NULL: true } }, ModelWithCustomMapperOnUnionType)
         expect(toDbSpy).not.toHaveBeenCalled()
         expect(fromDbSpy).not.toHaveBeenCalled()
+      })
+    })
+  })
+
+  describe('binary values', () => {
+    const bytes = (...values: number[]) => new Uint8Array(values)
+
+    describe('single values', () => {
+      it('to db: Uint8Array => B', () => {
+        expect(toDbOne(bytes(1, 2))).toEqual({ B: bytes(1, 2) })
+      })
+
+      it('from db: B => Uint8Array', () => {
+        const value = fromDbOne<Uint8Array>({ B: bytes(1, 2) })
+        expect(value).toBeInstanceOf(Uint8Array)
+        expect(value).toEqual(bytes(1, 2))
+      })
+
+      it('to db / from db: binary values in a list and in a map', () => {
+        const attribute = <Attribute>toDbOne({ data: bytes(1), list: [bytes(2), 'a'] })
+        expect(attribute).toEqual({ M: { data: { B: bytes(1) }, list: { L: [{ B: bytes(2) }, { S: 'a' }] } } })
+        expect(fromDbOne(attribute)).toEqual({ data: bytes(1), list: [bytes(2), 'a'] })
+      })
+    })
+
+    describe('model', () => {
+      const item = (): ModelWithBinary => ({
+        id: bytes(1),
+        sort: bytes(2),
+        decorated: bytes(3),
+        undecorated: bytes(5),
+        nested: { data: bytes(6) },
+        list: [bytes(7), bytes(8)],
+      })
+      const attributes = (): Record<string, Attribute> => ({
+        id: { B: bytes(1) },
+        sort: { B: bytes(2) },
+        decorated: { B: bytes(3) },
+        undecorated: { B: bytes(5) },
+        nested: { M: { data: { B: bytes(6) } } },
+        list: { L: [{ B: bytes(7) }, { B: bytes(8) }] },
+      })
+
+      it('to db', () => {
+        expect(toDb(item(), ModelWithBinary)).toEqual(attributes())
+      })
+
+      it('from db', () => {
+        const mapped = fromDb(<any>attributes(), ModelWithBinary)
+        expect(mapped).toEqual(item())
+        expect(mapped.decorated).toBeInstanceOf(Uint8Array)
+      })
+
+      it('round trip: from db => to db', () => {
+        expect(toDb(fromDb(<any>attributes(), ModelWithBinary), ModelWithBinary)).toEqual(attributes())
+      })
+
+      it('binary partition and sort key', () => {
+        const key = { id: { B: bytes(1) }, sort: { B: bytes(2) } }
+        expect(createKeyAttributes(metadataForModel(ModelWithBinary), bytes(1), bytes(2))).toEqual(key)
+        expect(toKey(item(), ModelWithBinary)).toEqual(key)
+      })
+    })
+
+    /*
+     * binary values are always read as Uint8Array, a custom mapper is required to get Buffer instances
+     */
+    describe('Buffer as declared type', () => {
+      const bufferMapper: MapperForType<Buffer, BinaryAttribute> = {
+        toDb: (value) => ({ B: value }),
+        fromDb: (attribute) => Buffer.from(attribute.B.buffer, attribute.B.byteOffset, attribute.B.byteLength),
+      }
+
+      @Model()
+      class ModelWithBuffer {
+        @PartitionKey()
+        id: string
+
+        @Property({ mapper: bufferMapper })
+        withMapper?: Buffer
+      }
+
+      it('should map with a custom mapper', () => {
+        const attributes = toDb({ id: 'myId', withMapper: Buffer.from([1]) }, ModelWithBuffer)
+        expect(attributes).toEqual({ id: { S: 'myId' }, withMapper: { B: Buffer.from([1]) } })
+
+        const mapped = fromDb({ id: { S: 'myId' }, withMapper: { B: bytes(1) } }, ModelWithBuffer)
+        expect(Buffer.isBuffer(mapped.withMapper)).toBe(true)
+        expect(mapped.withMapper).toEqual(Buffer.from([1]))
+      })
+
+      it('should accept Buffer values (a Buffer is a Uint8Array)', () => {
+        const buffer = Buffer.from([1])
+        expect(toDbOne(buffer)).toEqual({ B: buffer })
       })
     })
   })

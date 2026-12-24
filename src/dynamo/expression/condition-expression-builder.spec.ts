@@ -107,6 +107,17 @@ describe('expressions', () => {
     expect(condition.attributeValues).toEqual({ ':list': { L: [{ S: 'a' }, { NULL: true }] } })
   })
 
+  it('binary values', () => {
+    // attribute('data').eq(new Uint8Array([1, 2]))
+    const value = new Uint8Array([1, 2])
+    const condition = buildFilterExpression('data', '=', [value], undefined, undefined)
+    expect(condition.statement).toBe('#data = :data')
+    expect(condition.attributeValues).toEqual({ ':data': { B: value } })
+
+    const inCondition = buildFilterExpression('data', 'IN', [[value]], undefined, undefined)
+    expect(inCondition.attributeValues).toEqual({ ':data_0': { B: value } })
+  })
+
   describe('IN with null', () => {
     it('should accept a list containing only null', () => {
       // attribute('name').in([null])
