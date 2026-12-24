@@ -55,6 +55,7 @@ import { PropertyMetadata } from '../decorator/metadata/property-metadata.model'
 import { MapperForType } from './for-type/base.mapper'
 import { createKeyAttributes, createToKeyFn, fromDb, fromDbOne, toDb, toDbOne, toKey } from './mapper'
 import {
+  $UnknownAttribute,
   Attribute,
   Attributes,
   BinaryAttribute,
@@ -1220,6 +1221,59 @@ describe('Mapper', () => {
         expect(toDbSpy).not.toHaveBeenCalled()
         expect(fromDbSpy).not.toHaveBeenCalled()
       })
+    })
+  })
+
+  /**
+   * the SDK returns `{ $unknown: [type, value] }` for attribute value types it doesn't know (yet).
+   * such a value can't be mapped and is never ignored: the attribute would be dropped when the item is written back
+   */
+  describe('$unknown attribute values from db', () => {
+    const unknownAttr: $UnknownAttribute = { $unknown: ['FOO', 'bar'] }
+
+    it.each<[string, Record<string, Attribute>, string]>([
+      ['top-level attribute', { other: unknownAttr }, 'other'],
+      ['attribute nested in map', { map: { M: { a: { S: 'a' }, other: unknownAttr } } }, 'other'],
+      ['list item', { list: { L: [{ S: 'a' }, unknownAttr] } }, '[1]'],
+      ['list item nested in map', { map: { M: { list: { L: [unknownAttr] } } } }, '[0]'],
+    ])('throws without model for %s', (_, attributes, name) => {
+      expect(() => fromDb({ id: { S: 'id' }, ...attributes })).toThrow(
+        `unknown attribute value type 'FOO' at '${name}'`,
+      )
+    })
+
+    it.each<[string, Record<string, Attribute>, string]>([
+      ['property not defined on model', { notOnModel: unknownAttr }, 'notOnModel'],
+      ['non-decorated property', { untyped: unknownAttr }, 'untyped'],
+      ['attribute nested in non-decorated property', { untyped: { M: { a: unknownAttr } } }, 'a'],
+      ['decorated property', { name: unknownAttr }, 'name'],
+      ['renamed property', { renamed_age: unknownAttr }, 'renamed_age'],
+      ['property with custom mapper', { customId: unknownAttr }, 'customId'],
+      ['property of nested model', { nested: { M: { name: unknownAttr } } }, 'name'],
+      [
+        'property not defined on nested model',
+        { nested: { M: { notOnNestedModel: unknownAttr } } },
+        'notOnNestedModel',
+      ],
+      [
+        'item in list of nested models',
+        { nestedList: { L: [{ M: { name: { S: 'a' } } }, unknownAttr] } },
+        'nestedList[1]',
+      ],
+      ['property of model in list', { nestedList: { L: [{ M: { name: unknownAttr } }] } }, 'name'],
+    ])('throws with model for %s', (_, attributes, name) => {
+      expect(() => fromDb({ id: { S: 'id' }, ...attributes }, ModelWithNullValues)).toThrow(
+        `unknown attribute value type 'FOO' at '${name}'`,
+      )
+    })
+
+    it('fromDbOne throws without property metadata', () => {
+      expect(() => fromDbOne(unknownAttr)).toThrow(`unknown attribute value type 'FOO' (not supported`)
+    })
+
+    it('fromDbOne throws with property metadata', () => {
+      const meta = metadataForModel(ModelWithNullValues).forProperty('name')
+      expect(() => fromDbOne(unknownAttr, meta)).toThrow(`unknown attribute value type 'FOO' at 'name'`)
     })
   })
 

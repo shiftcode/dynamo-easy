@@ -134,6 +134,12 @@ describe('collection mapper', () => {
       it('should throw if set of non primitives', () => {
         expect(() => CollectionMapper.toDb(new Set([{ aValue: true }]))).toThrow()
       })
+
+      it('should throw if list contains undefined', () => {
+        expect(() => CollectionMapper.toDb(['a', undefined, 5])).toThrow(
+          'undefined is not allowed as list item (index 1)',
+        )
+      })
     })
 
     describe('with metadata', () => {
@@ -143,6 +149,13 @@ describe('collection mapper', () => {
         },
         isSortedCollection: true,
       }
+
+      it('should throw with property name if list contains undefined', () => {
+        const meta = metadataForModel(ModelWithCollections).forProperty('arrayOfNestedModelToList')
+        expect(() => CollectionMapper.toDb([undefined], <any>meta)).toThrow(
+          "undefined is not allowed as list item (index 0 of property 'arrayOfNestedModelToList')",
+        )
+      })
 
       it('set (homogeneous, generic type is string)', () => {
         const attributeValue = <StringSetAttribute>CollectionMapper.toDb(new Set(['value1', 'value2', 'value3']), <any>{
