@@ -14,6 +14,7 @@ import {
   ERR_ARITY_IN,
   ERR_VALUES_BETWEEN_TYPE,
   ERR_VALUES_IN,
+  ERR_VALUES_IN_EMPTY,
 } from './condition-expression-builder'
 import { operatorParameterArity } from './functions/operator-parameter-arity.function'
 import { ConditionOperator } from './type/condition-operator.type'
@@ -29,6 +30,15 @@ class MyModel {
   prop: number
 
   list: any[]
+}
+
+@Model()
+class ModelWithSet {
+  @PartitionKey()
+  id: string
+
+  @CollectionProperty({ itemType: String })
+  myStringSet: Set<string>
 }
 
 describe('expressions', () => {
@@ -90,7 +100,21 @@ describe('expressions', () => {
     })
   })
 
+  it('equals list containing null', () => {
+    // attribute('list').eq(['a', null])
+    const condition = buildFilterExpression('list', '=', [['a', null]], undefined, undefined)
+    expect(condition.statement).toBe('#list = :list')
+    expect(condition.attributeValues).toEqual({ ':list': { L: [{ S: 'a' }, { NULL: true }] } })
+  })
+
   describe('IN with null', () => {
+    it('should accept a list containing only null', () => {
+      // attribute('name').in([null])
+      const condition = buildFilterExpression('name', 'IN', [[null]], undefined, undefined)
+      expect(condition.statement).toBe('#name IN (:name_0)')
+      expect(condition.attributeValues).toEqual({ ':name_0': { NULL: true } })
+    })
+
     it.each(['gsiPk', 'name'])('should map null to NULL (%s)', (attributePath) => {
       const condition = buildFilterExpression(
         attributePath,
@@ -501,6 +525,39 @@ describe('expressions', () => {
         expect(() => buildFilterExpression('age', operator, ['myValue', 2], undefined, undefined)).toThrowError(
           dynamicTemplate(ERR_VALUES_BETWEEN_TYPE, { value1: typeOf('myValue'), value2: typeOf(2) }),
         )
+      })
+    })
+
+    /*
+     * an empty IN list (`#attr IN ()`) and an empty set (no value for the placeholder, DynamoDB has no empty SS/NS/BS)
+     * can only end in a ValidationException from DynamoDB, so they need to throw when the expression is built.
+     * (empty lists `{ L: [] }` and empty maps `{ M: {} }` are valid values, see 'empty lists and maps')
+     */
+    describe('empty values', () => {
+      it.each(<Array<[string, unknown[]]>>[
+        ['empty list', []],
+        ['list with undefined values only', [undefined, undefined]],
+      ])('should throw for IN with %s', (_, list) => {
+        // attribute('age').in([])
+        expect(() => buildFilterExpression('age', 'IN', [list], undefined, undefined)).toThrow(ERR_VALUES_IN_EMPTY)
+        expect(() => buildFilterExpression('id', 'IN', [list], undefined, metadataForModel(MyModel))).toThrow(
+          ERR_VALUES_IN_EMPTY,
+        )
+      })
+
+      it.each(<ConditionOperator[]>['=', '<>', '<', '<=', '>', '>=', 'contains', 'not_contains', 'begins_with'])(
+        'should throw for an empty Set (%s)',
+        (operator) => {
+          // attribute('tags').eq(new Set())
+          expect(() => buildFilterExpression('tags', operator, [new Set()], undefined, undefined)).toThrow()
+          expect(() => buildFilterExpression('tags', operator, [new Set([undefined])], undefined, undefined)).toThrow()
+        },
+      )
+
+      it('should throw for an empty Set with property metadata', () => {
+        expect(() =>
+          buildFilterExpression('myStringSet', '=', [new Set()], undefined, metadataForModel(ModelWithSet)),
+        ).toThrow()
       })
     })
   })

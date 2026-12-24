@@ -165,10 +165,12 @@ function buildInConditionExpression(
   const attributeValues: Attributes<any> = (<any[]>values[0])
     .map((value) => toDbOne(value, propertyMetadata))
     .reduce<Attributes<any>>((result, mappedValue: Attribute | null, index: number) => {
-      if (mappedValue !== null) {
-        validateAttributeType('IN condition', mappedValue, 'S', 'N', 'B', 'NULL')
-        result[`${valuePlaceholder}_${index}`] = mappedValue
+      if (mappedValue === null) {
+        // e.g. an empty Set: the statement would reference a value placeholder without a value
+        throw new Error('the values for IN operator must not map to an empty attribute value (e.g. an empty Set)')
       }
+      validateAttributeType('IN condition', mappedValue, 'S', 'N', 'B', 'NULL')
+      result[`${valuePlaceholder}_${index}`] = mappedValue
       return result
     }, {})
 
@@ -264,9 +266,11 @@ function buildDefaultConditionExpression(
       }
     }
 
-    if (attribute) {
-      attributeValues[valuePlaceholder] = attribute
+    if (attribute === null) {
+      // e.g. an empty Set: the statement would reference a value placeholder without a value
+      throw new Error(`the provided value for operator ${operator} maps to no attribute value (e.g. an empty Set)`)
     }
+    attributeValues[valuePlaceholder] = attribute
   }
 
   return {
@@ -356,6 +360,10 @@ export const ERR_VALUES_BETWEEN_TYPE =
  * @hidden
  */
 export const ERR_VALUES_IN = 'the provided value for IN operator must be an array'
+/**
+ * @hidden
+ */
+export const ERR_VALUES_IN_EMPTY = 'the provided array for IN operator must contain at least one value'
 
 /**
  * Every operator has some constraints about the values it supports, this method makes sure everything is fine for given
@@ -376,6 +384,9 @@ function validateValues(operator: ConditionOperator, values: any[]) {
     case 'IN':
       if (!Array.isArray(values[0])) {
         throw new Error(ERR_VALUES_IN)
+      }
+      if (values[0].length === 0) {
+        throw new Error(ERR_VALUES_IN_EMPTY)
       }
   }
 }

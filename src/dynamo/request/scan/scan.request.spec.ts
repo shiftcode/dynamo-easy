@@ -47,6 +47,20 @@ describe('scan request', () => {
     expect(scanMock.mock.calls[0][0].input).toEqual(request.params)
   })
 
+  describe('conditions with empty values', () => {
+    it('should throw for in([]) when the condition is added', () => {
+      expect(() => request.whereAttribute('id').in([])).toThrow()
+      expect(request.params.FilterExpression).toBeUndefined()
+      expect(scanMock).not.toHaveBeenCalled()
+    })
+
+    it('should throw for eq(new Set()) when the condition is added', () => {
+      expect(() => request.whereAttribute('set').eq(new Set())).toThrow()
+      expect(request.params.FilterExpression).toBeUndefined()
+      expect(scanMock).not.toHaveBeenCalled()
+    })
+  })
+
   describe('execFetchAll', () => {
     let client: DynamoDB.DynamoDBClient
     let sendMock: jest.Mock
