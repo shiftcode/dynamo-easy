@@ -60,6 +60,13 @@ describe('wrap mapper for collection', () => {
         }),
       ).toEqual([{ value: 7 }, null])
     })
+    it('should throw for an item of unknown type', () => {
+      expect(() =>
+        listAttributeToArray(myNumberToStringAttrMapper)(<ListAttribute<StringAttribute>>{
+          L: [{ S: '7' }, { $unknown: ['FOO', 'bar'] }],
+        }),
+      ).toThrow(`unknown attribute value type 'FOO' at '[1]'`)
+    })
   })
 
   describe('arrayToSetAttribute', () => {

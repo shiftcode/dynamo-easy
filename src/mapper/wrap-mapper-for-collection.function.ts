@@ -12,7 +12,7 @@ import {
   StringAttribute,
   StringSetAttribute,
 } from './type/attribute.type'
-import { isSet } from './util'
+import { assertKnownAttribute, isSet } from './util'
 
 /**
  * @hidden
@@ -42,7 +42,10 @@ export function listAttributeToArray<T, A extends StringAttribute | NumberAttrib
   customMapper: MapperForType<T, A>,
 ) {
   return (attributeValues: ListAttribute<A>): T[] =>
-    attributeValues.L.map((i) => ('NULL' in i ? <T>(<unknown>null) : customMapper.fromDb(i)))
+    attributeValues.L.map((item, i) => {
+      assertKnownAttribute(item, `[${i.toString()}]`)
+      return 'NULL' in item ? <T>(<unknown>null) : customMapper.fromDb(item)
+    })
 }
 
 /**

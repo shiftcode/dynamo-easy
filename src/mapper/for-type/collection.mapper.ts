@@ -14,7 +14,7 @@ import {
   NumberSetAttribute,
   StringSetAttribute,
 } from '../type/attribute.type'
-import { detectCollectionTypeFromValue, isHomogeneous, isSet } from '../util'
+import { assertKnownAttribute, detectCollectionTypeFromValue, isHomogeneous, isSet } from '../util'
 import { MapperForType } from './base.mapper'
 
 type CollectionAttributeTypes =
@@ -30,6 +30,10 @@ function collectionFromDb(
 
   // if [L]ist
   if ('L' in attributeValue && attributeValue.L) {
+    const name = propertyMetadata?.nameDb ?? ''
+    attributeValue.L.forEach((item: Attribute, i: number) => {
+      assertKnownAttribute(item, `${name}[${i.toString()}]`)
+    })
     if (hasGenericType(propertyMetadata)) {
       arr = attributeValue.L.map((item: Attribute) =>
         isNullAttribute(item) ? null : fromDb((<MapAttribute>item).M, propertyMetadata.typeInfo.genericType),
@@ -87,6 +91,15 @@ function collectionToDb(
   // null values are not allowed for S(et) types only for L(ist)
   if (collectionType !== 'L' && propertyValue.includes(null)) {
     throw new Error(`null values are not allowed in a ${collectionType} set, value = ${JSON.stringify(propertyValue)}`)
+  }
+
+  // undefined values can't be mapped and are not allowed in a L(ist), since dropping them would shift the positions
+  const undefinedIndex = collectionType === 'L' ? propertyValue.indexOf(undefined) : -1
+  if (undefinedIndex !== -1) {
+    const property = propertyMetadata ? ` of property '${propertyMetadata.name.toString()}'` : ''
+    throw new Error(
+      `undefined is not allowed as list item (index ${undefinedIndex.toString()}${property}), use null or remove the item`,
+    )
   }
 
   // do the mapping depending on type
