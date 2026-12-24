@@ -424,6 +424,53 @@ describe('expressions', () => {
     })
   })
 
+  /*
+   * DynamoDB supports empty lists ({ L: [] }) and empty maps ({ M: {} }) as attribute values,
+   * so they need to reach the expression attribute values unchanged
+   */
+  describe('empty lists and maps', () => {
+    it('equals empty list', () => {
+      // attribute('list').eq([])
+      const condition = buildFilterExpression('list', '=', [[]], undefined, undefined)
+      expect(condition.statement).toBe('#list = :list')
+      expect(condition.attributeNames).toEqual({ '#list': 'list' })
+      expect(condition.attributeValues).toEqual({ ':list': { L: [] } })
+    })
+
+    it('not equals empty list', () => {
+      // attribute('list').ne([])
+      const condition = buildFilterExpression('list', '<>', [[]], undefined, undefined)
+      expect(condition.statement).toBe('#list <> :list')
+      expect(condition.attributeValues).toEqual({ ':list': { L: [] } })
+    })
+
+    it('equals empty map', () => {
+      // attribute('obj').eq({})
+      const condition = buildFilterExpression('obj', '=', [{}], undefined, undefined)
+      expect(condition.statement).toBe('#obj = :obj')
+      expect(condition.attributeNames).toEqual({ '#obj': 'obj' })
+      expect(condition.attributeValues).toEqual({ ':obj': { M: {} } })
+    })
+
+    it('keeps empty list nested in a map', () => {
+      // attribute('obj').eq({ tags: [], age: 25 })
+      const condition = buildFilterExpression('obj', '=', [{ tags: [], age: 25 }], undefined, undefined)
+      expect(condition.attributeValues).toEqual({ ':obj': { M: { tags: { L: [] }, age: { N: '25' } } } })
+    })
+
+    it('keeps empty map nested in a map', () => {
+      // attribute('obj').eq({ details: {}, age: 25 })
+      const condition = buildFilterExpression('obj', '=', [{ details: {}, age: 25 }], undefined, undefined)
+      expect(condition.attributeValues).toEqual({ ':obj': { M: { details: { M: {} }, age: { N: '25' } } } })
+    })
+
+    it('keeps empty list and empty map nested in a list', () => {
+      // attribute('list').eq(['a', [], {}])
+      const condition = buildFilterExpression('list', '=', [['a', [], {}]], undefined, undefined)
+      expect(condition.attributeValues).toEqual({ ':list': { L: [{ S: 'a' }, { L: [] }, { M: {} }] } })
+    })
+  })
+
   describe('validation', () => {
     describe('arity', () => {
       it('should throw default error for wrong arity', () => {

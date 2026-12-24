@@ -181,6 +181,84 @@ describe('buildUpdateExpression', () => {
   // describe('remove', () => {})
   // describe('removeFromListAt', () => {})
 
+  /*
+   * DynamoDB supports empty lists ({ L: [] }) and empty maps ({ M: {} }) as attribute values,
+   * so they need to reach the expression attribute values unchanged
+   */
+  describe('empty lists and maps', () => {
+    const setOp = new UpdateActionDef('SET', 'set')
+    const appendOp = new UpdateActionDef('SET', 'appendToList')
+
+    it('should set an empty list', () => {
+      // update('list').set([])
+      const exp = buildUpdateExpression('list', setOp, [[]], [], undefined)
+      expect(exp).toEqual({
+        attributeNames: { '#list': 'list' },
+        attributeValues: { ':list': { L: [] } },
+        statement: '#list = :list',
+        type: 'SET',
+      })
+    })
+
+    it('should set an empty map', () => {
+      // update('obj').set({})
+      const exp = buildUpdateExpression('obj', setOp, [{}], [], undefined)
+      expect(exp).toEqual({
+        attributeNames: { '#obj': 'obj' },
+        attributeValues: { ':obj': { M: {} } },
+        statement: '#obj = :obj',
+        type: 'SET',
+      })
+    })
+
+    it('should set an empty list with ifNotExists', () => {
+      // update('list').set([], true)
+      const exp = buildUpdateExpression('list', setOp, [[], true], [], undefined)
+      expect(exp).toEqual({
+        attributeNames: { '#list': 'list' },
+        attributeValues: { ':list': { L: [] } },
+        statement: '#list = if_not_exists(#list, :list)',
+        type: 'SET',
+      })
+    })
+
+    it('should set an empty map with ifNotExists', () => {
+      // update('obj').set({}, true)
+      const exp = buildUpdateExpression('obj', setOp, [{}, true], [], undefined)
+      expect(exp).toEqual({
+        attributeNames: { '#obj': 'obj' },
+        attributeValues: { ':obj': { M: {} } },
+        statement: '#obj = if_not_exists(#obj, :obj)',
+        type: 'SET',
+      })
+    })
+
+    it('should keep empty list and empty map nested in a map', () => {
+      // update('obj').set({ tags: [], details: {}, age: 25 })
+      const exp = buildUpdateExpression('obj', setOp, [{ tags: [], details: {}, age: 25 }], [], undefined)
+      expect(exp.attributeValues).toEqual({
+        ':obj': { M: { tags: { L: [] }, details: { M: {} }, age: { N: '25' } } },
+      })
+    })
+
+    it('should keep empty list and empty map nested in a list', () => {
+      // update('list').set(['a', [], {}])
+      const exp = buildUpdateExpression('list', setOp, [['a', [], {}]], [], undefined)
+      expect(exp.attributeValues).toEqual({ ':list': { L: [{ S: 'a' }, { L: [] }, { M: {} }] } })
+    })
+
+    it('should append an empty list', () => {
+      // update('list').appendToList([])
+      const exp = buildUpdateExpression('list', appendOp, [[]], [], undefined)
+      expect(exp).toEqual({
+        attributeNames: { '#list': 'list' },
+        attributeValues: { ':list': { L: [] } },
+        statement: '#list = list_append(#list, :list)',
+        type: 'SET',
+      })
+    })
+  })
+
   describe('add', () => {
     const op = new UpdateActionDef('ADD', 'add')
 
