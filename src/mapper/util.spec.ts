@@ -1,12 +1,13 @@
 import { Employee } from '../../test/models'
+import { Binary } from './type/binary.type'
 import { NullType } from './type/null.type'
 import { UndefinedType } from './type/undefined.type'
 import {
   detectCollectionTypeFromValue,
   detectType,
+  isBinary,
   isCollection,
   isHomogeneous,
-  isNode,
   isSet,
   typeName,
   typeOf,
@@ -79,6 +80,10 @@ describe('Util', () => {
       expect(detectCollectionTypeFromValue(collection)).toBe('SS')
     })
 
+    it('set with Uint8Array values', () => {
+      expect(detectCollectionTypeFromValue(new Set([new Uint8Array([1, 2]), new Uint8Array([3])]))).toBe('BS')
+    })
+
     it('set with object values should throw', () => {
       const collection: Set<any> = new Set([{ foo: 'foo' }, { bar: 'bar' }])
       expect(() => detectCollectionTypeFromValue(collection)).toThrow()
@@ -103,13 +108,7 @@ describe('Util', () => {
       expect(detectType(new Number(83))).toBe('N')
     })
     it('detects binary', () => {
-      let buffer: any
-      if (isNode()) {
-        buffer = Buffer.alloc(5)
-      } else {
-        buffer = new ArrayBuffer(8)
-      }
-      expect(detectType(buffer)).toBe('B')
+      expect(detectType(new Uint8Array([1, 2]))).toBe('B')
     })
     it('detects null', () => {
       expect(detectType(null)).toBe('NULL')
@@ -131,6 +130,27 @@ describe('Util', () => {
     })
     it('throws if not such a type', () => {
       expect(() => detectType(undefined)).toThrow()
+    })
+  })
+
+  describe('is binary', () => {
+    it('Uint8Array is binary', () => {
+      expect(isBinary(new Uint8Array([1, 2]))).toBe(true)
+      expect(isBinary(new Uint8Array(0))).toBe(true)
+    })
+
+    it.each(<Array<[string, unknown]>>[
+      ['string', 'foo'],
+      ['number', 5],
+      ['boolean', true],
+      ['null', null],
+      ['undefined', undefined],
+      ['array of numbers', [1, 2]],
+      ['object', { 0: 1, 1: 2 }],
+      ['Set', new Set([1])],
+      ['ArrayBuffer', new ArrayBuffer(2)],
+    ])('%s is not binary', (_, value) => {
+      expect(isBinary(value)).toBe(false)
     })
   })
 
@@ -181,6 +201,10 @@ describe('Util', () => {
   })
 
   describe('typeof', () => {
+    it('binary', () => {
+      expect(typeOf(new Uint8Array([1, 2]))).toBe(Binary)
+    })
+
     it('string', () => {
       expect(typeOf('foo')).toBe(String)
     })

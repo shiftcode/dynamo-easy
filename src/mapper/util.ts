@@ -39,26 +39,6 @@ export function messageWithPath(propertyPath: string | null | undefined, message
 }
 
 /**
- * @hidden
- */
-const BUFFER_TYPES = [
-  'Buffer',
-  'File',
-  'Blob',
-  'ArrayBuffer',
-  'DataView',
-  'Int8Array',
-  'Uint8Array',
-  'Uint8ClampedArray',
-  'Int16Array',
-  'Uint16Array',
-  'Int32Array',
-  'Uint32Array',
-  'Float32Array',
-  'Float64Array',
-]
-
-/**
  * Detects the dynamoDB type to which an collection value should be mapped. Empty collections will be mapped to L(ist).
  * Collections of type array where all the values are either String | Number | Binary will be mapped to the corresponding S(et)
  * type. If the item types are heterogeneous or it is a non supported set type the returned type will be L(ist).
@@ -235,21 +215,21 @@ export function typeOfFromDb(attributeValue?: Attribute): AttributeValueType {
  * @hidden
  */
 export function isBinary(data: any): boolean {
-  if (isNode()) {
-    // TODO LOW:ENHANCEMENT should add || data instanceof Stream
-    return Buffer.isBuffer(data)
-  } else {
-    return BUFFER_TYPES.some(
-      (type) => data !== undefined && data.constructor && (isType(data, type) || typeName(data.constructor) === type),
-    )
-  }
+  // the SDK only accepts and returns Uint8Array for binary values
+  return data instanceof Uint8Array
 }
 
 /**
  * @hidden
  */
-export function isBufferType(type: any): boolean {
-  return BUFFER_TYPES.includes(type)
+export const ERR_BUFFER_TYPE =
+  'Buffer is not supported as type for binary values, they are always read as Uint8Array. Use Uint8Array as type or a custom mapper to get Buffer instances'
+
+/**
+ * @hidden
+ */
+export function isNodeBufferType(type: unknown): boolean {
+  return typeof Buffer !== 'undefined' && type === Buffer
 }
 
 /**

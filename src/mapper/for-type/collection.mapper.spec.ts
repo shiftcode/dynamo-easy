@@ -1,12 +1,72 @@
 import { NestedObject } from '../../../test/models'
 import { ModelWithCollections } from '../../../test/models/model-with-collections.model'
+import { CollectionProperty } from '../../decorator/impl/collection/collection-property.decorator'
+import { PartitionKey } from '../../decorator/impl/key/partition-key.decorator'
+import { Model } from '../../decorator/impl/model/model.decorator'
+import { Property } from '../../decorator/impl/property/property.decorator'
 import { Metadata } from '../../decorator/metadata/metadata'
 import { metadataForModel } from '../../decorator/metadata/metadata-for-model.function'
 import { PropertyMetadata } from '../../decorator/metadata/property-metadata.model'
-import { ListAttribute, NumberSetAttribute, StringSetAttribute } from '../type/attribute.type'
+import { BinarySetAttribute, ListAttribute, NumberSetAttribute, StringSetAttribute } from '../type/attribute.type'
 import { CollectionMapper } from './collection.mapper'
 
+@Model()
+class ModelWithBinarySets {
+  @PartitionKey()
+  id: string
+
+  // design type Set without item type
+  @Property()
+  withProperty: Set<Uint8Array>
+
+  @CollectionProperty({ itemType: Uint8Array })
+  withUint8ArrayItemType: Set<Uint8Array>
+}
+
 describe('collection mapper', () => {
+  /*
+   * the SDK returns the values of BS attributes as Uint8Array.
+   * a binary set read from the db needs to be mapped to a BS again when it is written back.
+   */
+  describe('binary sets', () => {
+    const bytes = () => [new Uint8Array([1, 2]), new Uint8Array([3, 4])]
+    const binarySetAttribute = (): BinarySetAttribute => ({ BS: bytes() })
+    const propertyMetadata = (property: keyof ModelWithBinarySets): PropertyMetadata<any, any> =>
+      <PropertyMetadata<any, any>>metadataForModel(ModelWithBinarySets).forProperty(property)
+
+    describe('no metadata', () => {
+      it('to db: Set<Uint8Array> => BS', () => {
+        expect(CollectionMapper.toDb(new Set(bytes()))).toEqual(binarySetAttribute())
+      })
+
+      it('from db: BS => Set<Uint8Array>', () => {
+        const set = <Set<Uint8Array>>CollectionMapper.fromDb(binarySetAttribute())
+        expect(set).toBeInstanceOf(Set)
+        expect([...set]).toEqual(bytes())
+      })
+
+      it('round trip: BS => Set => BS', () => {
+        const set = CollectionMapper.fromDb(binarySetAttribute())
+        expect(CollectionMapper.toDb(set)).toEqual(binarySetAttribute())
+      })
+    })
+
+    describe.each(<Array<keyof ModelWithBinarySets>>['withProperty', 'withUint8ArrayItemType'])(
+      'with metadata (%s)',
+      (property) => {
+        it('to db: Set<Uint8Array> => BS', () => {
+          expect(CollectionMapper.toDb(new Set(bytes()), propertyMetadata(property))).toEqual(binarySetAttribute())
+        })
+
+        it('round trip: BS => Set => BS', () => {
+          const set = CollectionMapper.fromDb(binarySetAttribute(), propertyMetadata(property))
+          expect(set).toBeInstanceOf(Set)
+          expect(CollectionMapper.toDb(set, propertyMetadata(property))).toEqual(binarySetAttribute())
+        })
+      },
+    )
+  })
+
   describe('to db', () => {
     describe('no metadata', () => {
       /*

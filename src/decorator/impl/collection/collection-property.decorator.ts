@@ -9,6 +9,7 @@ import {
   wrapMapperForDynamoSetJsArray,
   wrapMapperForDynamoSetJsSet,
 } from '../../../mapper/wrap-mapper-for-collection.function'
+import { ERR_BUFFER_TYPE, isNodeBufferType } from '../../../mapper/util'
 import { ModelConstructor } from '../../../model/model-constructor'
 import { PropertyMetadata, TypeInfo } from '../../metadata/property-metadata.model'
 import { getMetadataType } from '../../util'
@@ -49,6 +50,9 @@ export function CollectionProperty<R, T extends StringAttribute | NumberAttribut
       }
 
       if (hasItemType) {
+        if (isNodeBufferType(opts.itemType)) {
+          throw new Error(`[${target.constructor.name}::${propertyKey}] ${ERR_BUFFER_TYPE}`)
+        }
         meta.typeInfo.genericType = opts.itemType
       }
 

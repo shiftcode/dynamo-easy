@@ -14,7 +14,7 @@ import {
   NumberSetAttribute,
   StringSetAttribute,
 } from '../type/attribute.type'
-import { detectCollectionTypeFromValue, isBufferType, isHomogeneous, isSet } from '../util'
+import { detectCollectionTypeFromValue, isHomogeneous, isSet } from '../util'
 import { MapperForType } from './base.mapper'
 
 type CollectionAttributeTypes =
@@ -139,16 +139,15 @@ function detectCollectionTypeFromMetadata(
 
   if (hasGenericType(propertyMetadata) /* aka ItemType */) {
     // generic type of Set is defined, so decide based on the generic type which db set type should be used
-    if (isBufferType(propertyMetadata.typeInfo.genericType)) {
-      return 'BS'
-    }
     switch (propertyMetadata.typeInfo.genericType) {
       case String:
         return 'SS'
       case Number:
         return 'NS'
+      case Uint8Array:
+        return 'BS'
       default:
-        // fallback to list if the type is not one of String or Number
+        // fallback to list if the type is not one of String, Number or Uint8Array
         return 'L'
     }
   }

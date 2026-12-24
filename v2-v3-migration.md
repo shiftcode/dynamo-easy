@@ -79,6 +79,39 @@ mapper (the custom mapper is not called for `null` / `NULL`), and to expression 
   `MyModel | null`) is no longer treated as an explicit type, the type is derived from the value instead. Before, such
   properties were mapped with the object mapper.
 
+### Binary values are `Uint8Array`, `Buffer` requires a custom mapper
+
+The SDK v3 returns binary values as `Uint8Array`, with v2 they were `Buffer` instances in Node.js. dynamo-easy passes
+them on as they are, so the items of a binary set (`BS`) read from DynamoDB are now `Uint8Array`s.
+
+- Type binary sets as `Set<Uint8Array>` instead of `Set<Buffer>`.
+- `@CollectionProperty({ itemType: Buffer })` throws, use `itemType: Uint8Array` or an `itemMapper` (see below).
+- `Buffer`-only methods are not available on the values read from DynamoDB. Note that `toString('base64')` does not
+  throw on a `Uint8Array` but returns the comma separated bytes.
+- `Buffer` values can still be written, a `Buffer` is a `Uint8Array`.
+
+```ts
+// before
+@CollectionProperty({ itemType: Buffer })
+hashes: Set<Buffer>
+
+// after
+@CollectionProperty({ itemType: Uint8Array })
+hashes: Set<Uint8Array>
+```
+
+If you need `Buffer` instances, use a custom mapper:
+
+```ts
+const bufferMapper: MapperForType<Buffer, BinaryAttribute> = {
+  toDb: (value) => ({ B: value }),
+  fromDb: (attribute) => Buffer.from(attribute.B.buffer, attribute.B.byteOffset, attribute.B.byteLength),
+}
+
+@CollectionProperty({ itemMapper: bufferMapper })
+hashes: Set<Buffer>
+```
+
 ## Useful Links
 
 - [Doc in Repo](https://github.com/aws/aws-sdk-js-v3)
