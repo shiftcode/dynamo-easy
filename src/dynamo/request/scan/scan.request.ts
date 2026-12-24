@@ -31,6 +31,8 @@ export class ScanRequest<T, T2 = T> extends ReadManyRequest<
   }
 
   protected doPaginate(params: DynamoDB.ScanInput): AsyncIterable<DynamoDB.ScanCommandOutput> {
-    return DynamoDB.paginateScan({ client: this.client }, params)
+    // explicitly pass the start key as startingToken: SDK versions with @smithy/core < 3.1.0 (client-dynamodb < 3.734.0)
+    // ignore params.ExclusiveStartKey and would start from the beginning
+    return DynamoDB.paginateScan({ client: this.client, startingToken: params.ExclusiveStartKey }, params)
   }
 }

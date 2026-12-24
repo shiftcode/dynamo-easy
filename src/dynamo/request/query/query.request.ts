@@ -86,6 +86,8 @@ export class QueryRequest<T, T2 = T> extends ReadManyRequest<
       throw new Error('key condition expression must be defined')
     }
 
-    return DynamoDB.paginateQuery({ client: this.client }, params)
+    // explicitly pass the start key as startingToken: SDK versions with @smithy/core < 3.1.0 (client-dynamodb < 3.734.0)
+    // ignore params.ExclusiveStartKey and would start from the beginning
+    return DynamoDB.paginateQuery({ client: this.client, startingToken: params.ExclusiveStartKey }, params)
   }
 }
