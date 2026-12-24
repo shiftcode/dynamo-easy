@@ -883,10 +883,5 @@
     "@typescript-eslint/restrict-plus-operands": {
       "count": 3
     }
-  },
-  "tools/gh-pages-publish.mjs": {
-    "no-prototype-builtins": {
-      "count": 1
-    }
   }
 }
