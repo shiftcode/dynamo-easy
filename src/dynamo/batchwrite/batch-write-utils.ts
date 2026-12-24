@@ -3,8 +3,14 @@
  */
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
 import { promiseDelay } from '../../helper/promise-delay.function'
+import { randomExponentialBackoffTimer } from '../../helper/random-exponential-backoff-timer.generator'
+import { BatchRetryOptions } from '../batch-retry-options.model'
 import { BatchWriteUnprocessedItemsError } from './batch-write-unprocessed-items.error'
-import { BATCH_WRITE_DEFAULT_MAX_DELAY, BATCH_WRITE_DEFAULT_MAX_RETRIES } from './batch-write.const'
+import {
+  BATCH_WRITE_DEFAULT_MAX_DELAY,
+  BATCH_WRITE_DEFAULT_MAX_RETRIES,
+  BATCH_WRITE_DEFAULT_TIME_SLOT,
+} from './batch-write.const'
 
 /**
  * Function which executes batchWriteItem operations until all given items (as params) are processed (written).
@@ -14,19 +20,30 @@ import { BATCH_WRITE_DEFAULT_MAX_DELAY, BATCH_WRITE_DEFAULT_MAX_RETRIES } from '
  * AWS recommends exponential backoff. @see https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html
  * @param client
  * @param params containing the items per table to create the batchWrite operation
- * @param backoffTimer used to determine how many time slots the follow-up request should be delayed
- * @param throttleTimeSlot used to calculate the effective wait time
- * @param maxDelay upper bound in ms for a single delay between follow-up requests
- * @param maxRetries max number of follow-up requests. rejects with a {@link BatchWriteUnprocessedItemsError} if there are still UnprocessedItems afterwards
+ * @param options see {@link BatchRetryOptions}. rejects with a {@link BatchWriteUnprocessedItemsError} if there are still unprocessed items after `maxRetries` follow-up requests
  * @hidden
  */
 export function batchWriteItemsWriteAll(
   client: DynamoDB.DynamoDBClient,
   params: DynamoDB.BatchWriteItemInput,
+  options: BatchRetryOptions = {},
+): Promise<DynamoDB.BatchWriteItemCommandOutput> {
+  const {
+    backoffTimer = randomExponentialBackoffTimer,
+    throttleTimeSlot = BATCH_WRITE_DEFAULT_TIME_SLOT,
+    maxDelay = BATCH_WRITE_DEFAULT_MAX_DELAY,
+    maxRetries = BATCH_WRITE_DEFAULT_MAX_RETRIES,
+  } = options
+  return writeAll(client, params, backoffTimer(), throttleTimeSlot, maxDelay, maxRetries)
+}
+
+function writeAll(
+  client: DynamoDB.DynamoDBClient,
+  params: DynamoDB.BatchWriteItemInput,
   backoffTimer: IterableIterator<number>,
   throttleTimeSlot: number,
-  maxDelay = BATCH_WRITE_DEFAULT_MAX_DELAY,
-  maxRetries = BATCH_WRITE_DEFAULT_MAX_RETRIES,
+  maxDelay: number,
+  maxRetries: number,
 ): Promise<DynamoDB.BatchWriteItemCommandOutput> {
   return client.send(new DynamoDB.BatchWriteItemCommand(params)).then((response) => {
     if (hasUnprocessedItems(response)) {
@@ -40,8 +57,8 @@ export function batchWriteItemsWriteAll(
           .then(promiseDelay(Math.min(backoffTimer.next().value * throttleTimeSlot, maxDelay)))
           .then((unprocessedKeys) => {
             const nextParams: DynamoDB.BatchWriteItemInput = { ...params, RequestItems: unprocessedKeys }
-            // call recursively batchWriteItemsWriteAll with the returned UnprocessedItems params
-            return batchWriteItemsWriteAll(client, nextParams, backoffTimer, throttleTimeSlot, maxDelay, maxRetries - 1)
+            // call recursively with the returned UnprocessedItems params
+            return writeAll(client, nextParams, backoffTimer, throttleTimeSlot, maxDelay, maxRetries - 1)
           })
       )
       // no combining of responses necessary, only the last response is returned

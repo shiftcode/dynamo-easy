@@ -139,6 +139,30 @@ try {
 }
 ```
 
+### Batch `exec` methods take an options object
+
+`exec()`, `execFullResponse()` and `execNoMap()` of the batch requests took `backoffTimer` and `throttleTimeSlot` as
+positional parameters. They now take a single `BatchRetryOptions` object, which also allows to change the max delay and
+the max number of follow-up requests. All properties are optional.
+
+```ts
+// before
+await request.exec(myBackoffTimer, 500)
+
+// after
+await request.exec({ backoffTimer: myBackoffTimer, throttleTimeSlot: 500 })
+
+// previous behavior: repeat until everything is processed
+await request.exec({ maxRetries: Infinity })
+```
+
+| option             | default                              |                                                             |
+| ------------------ | ------------------------------------ | ----------------------------------------------------------- |
+| `backoffTimer`     | exponential backoff with full jitter | creates the generator for the number of time slots to wait  |
+| `throttleTimeSlot` | `1000`                               | duration of a time slot in ms                               |
+| `maxDelay`         | `20000`                              | upper bound in ms for a single delay                        |
+| `maxRetries`       | `10`                                 | max number of follow-up requests before the request rejects |
+
 ## ✨ New features
 
 ### Binary attributes (`B`)

@@ -2,15 +2,15 @@
  * @module multi-model-requests/batch-get
  */
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
+import { BatchRetryOptions } from '../batch-retry-options.model'
 import { metadataForModel } from '../../decorator/metadata/metadata-for-model.function'
-import { randomExponentialBackoffTimer } from '../../helper/random-exponential-backoff-timer.generator'
 import { createToKeyFn, fromDb } from '../../mapper/mapper'
 import { Attributes } from '../../mapper/type/attribute.type'
 import { ModelConstructor } from '../../model/model-constructor'
 import { getTableName } from '../get-table-name.function'
 import { BatchGetFullResponse } from './batch-get-full.response'
 import { batchGetItemsFetchAll } from './batch-get-utils'
-import { BATCH_GET_DEFAULT_TIME_SLOT, BATCH_GET_MAX_REQUEST_ITEM_COUNT } from './batch-get.const'
+import { BATCH_GET_MAX_REQUEST_ITEM_COUNT } from './batch-get.const'
 import { BatchGetResponse } from './batch-get.response'
 
 /**
@@ -74,44 +74,32 @@ export class BatchGetRequest {
 
   /**
    * execute the request and return the raw response (without parsing the attributes to js objects)
-   * @param backoffTimer when unprocessed items are returned the next value of backoffTimer is used to determine how many time slots to wait before doing the next request
-   * @param throttleTimeSlot the duration of a time slot in ms
+   * @param options options for the follow-up requests in case of unprocessed keys
    */
-  execNoMap(
-    backoffTimer = randomExponentialBackoffTimer,
-    throttleTimeSlot = BATCH_GET_DEFAULT_TIME_SLOT,
-  ): Promise<DynamoDB.BatchGetItemOutput> {
-    return this.fetch(backoffTimer, throttleTimeSlot)
+  execNoMap(options?: BatchRetryOptions): Promise<DynamoDB.BatchGetItemOutput> {
+    return this.fetch(options)
   }
 
   /**
    * execute and return full response with the mapped js objects per table
-   * @param backoffTimer when unprocessed items are returned the next value of backoffTimer is used to determine how many time slots to wait before doing the next request
-   * @param throttleTimeSlot the duration of a time slot in ms
+   * @param options options for the follow-up requests in case of unprocessed keys
    */
-  execFullResponse(
-    backoffTimer = randomExponentialBackoffTimer,
-    throttleTimeSlot = BATCH_GET_DEFAULT_TIME_SLOT,
-  ): Promise<BatchGetFullResponse> {
-    return this.fetch(backoffTimer, throttleTimeSlot).then(this.mapResponse)
+  execFullResponse(options?: BatchRetryOptions): Promise<BatchGetFullResponse> {
+    return this.fetch(options).then(this.mapResponse)
   }
 
   /**
    * execute and return the parsed items per table
-   * @param backoffTimer when unprocessed items are returned the next value of backoffTimer is used to determine how many time slots to wait before doing the next request
-   * @param throttleTimeSlot the duration of a time slot in ms
+   * @param options options for the follow-up requests in case of unprocessed keys
    */
-  exec(
-    backoffTimer = randomExponentialBackoffTimer,
-    throttleTimeSlot = BATCH_GET_DEFAULT_TIME_SLOT,
-  ): Promise<BatchGetResponse> {
-    return this.fetch(backoffTimer, throttleTimeSlot)
+  exec(options?: BatchRetryOptions): Promise<BatchGetResponse> {
+    return this.fetch(options)
       .then(this.mapResponse)
       .then((r) => r.Responses)
   }
 
-  private fetch(backoffTimer = randomExponentialBackoffTimer, throttleTimeSlot = BATCH_GET_DEFAULT_TIME_SLOT) {
-    return batchGetItemsFetchAll(this.client, { ...this.params }, backoffTimer(), throttleTimeSlot)
+  private fetch(options?: BatchRetryOptions) {
+    return batchGetItemsFetchAll(this.client, { ...this.params }, options)
   }
 
   private mapResponse = (response: DynamoDB.BatchGetItemOutput): BatchGetFullResponse => {

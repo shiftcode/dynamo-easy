@@ -2,14 +2,14 @@
  * @module store-requests
  */
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
+import { BatchRetryOptions } from '../../batch-retry-options.model'
 import { promiseTap } from '../../../helper/promise-tap.function'
-import { randomExponentialBackoffTimer } from '../../../helper/random-exponential-backoff-timer.generator'
 import { createLogger, Logger } from '../../../logger/logger'
 import { createToKeyFn, fromDb } from '../../../mapper/mapper'
 import { Attributes } from '../../../mapper/type/attribute.type'
 import { ModelConstructor } from '../../../model/model-constructor'
 import { batchGetItemsFetchAll } from '../../batchget/batch-get-utils'
-import { BATCH_GET_DEFAULT_TIME_SLOT, BATCH_GET_MAX_REQUEST_ITEM_COUNT } from '../../batchget/batch-get.const'
+import { BATCH_GET_MAX_REQUEST_ITEM_COUNT } from '../../batchget/batch-get.const'
 import { BaseRequest } from '../base.request'
 import { addProjectionExpressionParam } from '../helper/add-projection-expression-param.function'
 import { BatchGetSingleTableResponse } from './batch-get-single-table.response'
@@ -59,26 +59,18 @@ export class BatchGetSingleTableRequest<T, T2 extends Partial<T> = T> extends Ba
 
   /**
    * fetch all entries and return the raw response (without parsing the attributes to js objects)
-   * @param backoffTimer when unprocessed keys are returned the next value of backoffTimer is used to determine how many time slots to wait before doing the next request
-   * @param throttleTimeSlot the duration of a time slot in ms
+   * @param options options for the follow-up requests in case of unprocessed keys
    */
-  execNoMap(
-    backoffTimer = randomExponentialBackoffTimer,
-    throttleTimeSlot = BATCH_GET_DEFAULT_TIME_SLOT,
-  ): Promise<DynamoDB.BatchGetItemOutput> {
-    return this.fetch(backoffTimer, throttleTimeSlot)
+  execNoMap(options?: BatchRetryOptions): Promise<DynamoDB.BatchGetItemOutput> {
+    return this.fetch(options)
   }
 
   /**
    * fetch all entries and return an object containing the mapped items and the other response data
-   * @param backoffTimer when unprocessed keys are returned the next value of backoffTimer is used to determine how many time slots to wait before doing the next request
-   * @param throttleTimeSlot the duration of a time slot in ms
+   * @param options options for the follow-up requests in case of unprocessed keys
    */
-  execFullResponse(
-    backoffTimer = randomExponentialBackoffTimer,
-    throttleTimeSlot = BATCH_GET_DEFAULT_TIME_SLOT,
-  ): Promise<BatchGetSingleTableResponse<T2>> {
-    return this.fetch(backoffTimer, throttleTimeSlot)
+  execFullResponse(options?: BatchRetryOptions): Promise<BatchGetSingleTableResponse<T2>> {
+    return this.fetch(options)
       .then(this.mapResponse)
       .then(
         promiseTap((response) => {
@@ -89,11 +81,10 @@ export class BatchGetSingleTableRequest<T, T2 extends Partial<T> = T> extends Ba
 
   /**
    * fetch all entries and return the parsed items
-   * @param backoffTimer when unprocessed keys are returned the next value of backoffTimer is used to determine how many time slots to wait before doing the next request
-   * @param throttleTimeSlot the duration of a time slot in ms
+   * @param options options for the follow-up requests in case of unprocessed keys
    */
-  exec(backoffTimer = randomExponentialBackoffTimer, throttleTimeSlot = BATCH_GET_DEFAULT_TIME_SLOT): Promise<T2[]> {
-    return this.fetch(backoffTimer, throttleTimeSlot)
+  exec(options?: BatchRetryOptions): Promise<T2[]> {
+    return this.fetch(options)
       .then(this.mapResponse)
       .then((r) => r.Items)
       .then(
@@ -118,9 +109,9 @@ export class BatchGetSingleTableRequest<T, T2 extends Partial<T> = T> extends Ba
     }
   }
 
-  private fetch(backoffTimer = randomExponentialBackoffTimer, throttleTimeSlot = BATCH_GET_DEFAULT_TIME_SLOT) {
+  private fetch(options?: BatchRetryOptions) {
     this.logger.debug('request', this.params)
-    return batchGetItemsFetchAll(this.client, { ...this.params }, backoffTimer(), throttleTimeSlot).then(
+    return batchGetItemsFetchAll(this.client, { ...this.params }, options).then(
       promiseTap((response) => {
         this.logger.debug('response', response)
       }),

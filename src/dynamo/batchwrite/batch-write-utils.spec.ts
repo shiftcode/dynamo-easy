@@ -12,17 +12,25 @@ describe('batch-write-utils', () => {
 
     it('should reject after maxRetries follow-up requests', async () => {
       const sendMock = jest.fn().mockResolvedValue(unprocessed)
-      await expect(batchWriteItemsWriteAll(<any>{ send: sendMock }, <any>{}, timer(), 0, 0, 2)).rejects.toThrow(
-        'max retries',
-      )
+      await expect(
+        batchWriteItemsWriteAll(<any>{ send: sendMock }, <any>{}, {
+          backoffTimer: timer,
+          throttleTimeSlot: 0,
+          maxDelay: 0,
+          maxRetries: 2,
+        }),
+      ).rejects.toThrow('max retries')
       expect(sendMock).toHaveBeenCalledTimes(3)
     })
 
     it('should reject with an error containing the unprocessed items', async () => {
       const sendMock = jest.fn().mockResolvedValue(unprocessed)
-      const error: unknown = await batchWriteItemsWriteAll(<any>{ send: sendMock }, <any>{}, timer(), 0, 0, 1).catch(
-        (err: unknown) => err,
-      )
+      const error: unknown = await batchWriteItemsWriteAll(<any>{ send: sendMock }, <any>{}, {
+        backoffTimer: timer,
+        throttleTimeSlot: 0,
+        maxDelay: 0,
+        maxRetries: 1,
+      }).catch((err: unknown) => err)
       expect(error).toBeInstanceOf(BatchWriteUnprocessedItemsError)
       expect((<BatchWriteUnprocessedItemsError>error).unprocessedItems).toEqual(unprocessed.UnprocessedItems)
       expect((<BatchWriteUnprocessedItemsError>error).message).toBe(
@@ -33,7 +41,11 @@ describe('batch-write-utils', () => {
     it('should cap the delay at maxDelay', async () => {
       const setTimeoutSpy = jest.spyOn(global, 'setTimeout')
       const sendMock = jest.fn().mockResolvedValueOnce(unprocessed).mockResolvedValueOnce({ $metadata: {} })
-      await batchWriteItemsWriteAll(<any>{ send: sendMock }, <any>{}, timer(), 1000, 5)
+      await batchWriteItemsWriteAll(<any>{ send: sendMock }, <any>{}, {
+        backoffTimer: timer,
+        throttleTimeSlot: 1000,
+        maxDelay: 5,
+      })
       expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 5)
       expect(sendMock).toHaveBeenCalledTimes(2)
       setTimeoutSpy.mockRestore()
@@ -62,7 +74,10 @@ describe('batch-write-utils', () => {
       client = <any>{ send: sendMock }
       backoffTimerMock = { next: jest.fn().mockReturnValueOnce({ value: 0 }) }
 
-      await batchWriteItemsWriteAll(client, <any>{}, <IterableIterator<number>>(<any>backoffTimerMock), 0)
+      await batchWriteItemsWriteAll(client, <any>{}, {
+        backoffTimer: () => <IterableIterator<number>>(<unknown>backoffTimerMock),
+        throttleTimeSlot: 0,
+      })
     })
 
     it('should use UnprocessedKeys for next request', () => {

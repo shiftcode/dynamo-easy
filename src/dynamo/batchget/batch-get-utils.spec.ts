@@ -58,9 +58,14 @@ describe('batch-get utils', () => {
 
     it('should reject after maxRetries follow-up requests', async () => {
       const sendMock = jest.fn().mockResolvedValue(unprocessed)
-      await expect(batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, timer(), 0, 0, 2)).rejects.toThrow(
-        'max retries',
-      )
+      await expect(
+        batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, {
+          backoffTimer: timer,
+          throttleTimeSlot: 0,
+          maxDelay: 0,
+          maxRetries: 2,
+        }),
+      ).rejects.toThrow('max retries')
       expect(sendMock).toHaveBeenCalledTimes(3)
     })
 
@@ -70,9 +75,12 @@ describe('batch-get utils', () => {
         .mockResolvedValueOnce({ ...unprocessed, Responses: { tableA: [{ id: { S: 'id-1' } }] } })
         .mockResolvedValueOnce({ ...unprocessed, Responses: { tableB: [{ id: { S: 'id-2' } }] } })
         .mockResolvedValueOnce({ ...unprocessed, Responses: { tableA: [{ id: { S: 'id-3' } }] } })
-      const error: unknown = await batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, timer(), 0, 0, 2).catch(
-        (err: unknown) => err,
-      )
+      const error: unknown = await batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, {
+        backoffTimer: timer,
+        throttleTimeSlot: 0,
+        maxDelay: 0,
+        maxRetries: 2,
+      }).catch((err: unknown) => err)
       expect(error).toBeInstanceOf(BatchGetUnprocessedKeysError)
       expect((<BatchGetUnprocessedKeysError>error).unprocessedKeys).toEqual(unprocessed.UnprocessedKeys)
       expect((<BatchGetUnprocessedKeysError>error).responses).toEqual({
@@ -86,13 +94,24 @@ describe('batch-get utils', () => {
 
     it('should not swallow other errors of follow-up requests', async () => {
       const sendMock = jest.fn().mockResolvedValueOnce(unprocessed).mockRejectedValueOnce(new Error('network'))
-      await expect(batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, timer(), 0, 0, 2)).rejects.toThrow('network')
+      await expect(
+        batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, {
+          backoffTimer: timer,
+          throttleTimeSlot: 0,
+          maxDelay: 0,
+          maxRetries: 2,
+        }),
+      ).rejects.toThrow('network')
     })
 
     it('should cap the delay at maxDelay', async () => {
       const setTimeoutSpy = jest.spyOn(global, 'setTimeout')
       const sendMock = jest.fn().mockResolvedValueOnce(unprocessed).mockResolvedValueOnce({ $metadata: {} })
-      await batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, timer(), 1000, 5)
+      await batchGetItemsFetchAll(<any>{ send: sendMock }, <any>{}, {
+        backoffTimer: timer,
+        throttleTimeSlot: 1000,
+        maxDelay: 5,
+      })
       expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 5)
       expect(sendMock).toHaveBeenCalledTimes(2)
       setTimeoutSpy.mockRestore()
@@ -127,7 +146,10 @@ describe('batch-get utils', () => {
       client = <any>{ send: sendMock }
       backoffTimerMock = { next: jest.fn().mockReturnValueOnce({ value: 0 }) }
 
-      await batchGetItemsFetchAll(client, <any>{}, <IterableIterator<number>>(<any>backoffTimerMock), 0)
+      await batchGetItemsFetchAll(client, <any>{}, {
+        backoffTimer: () => <IterableIterator<number>>(<unknown>backoffTimerMock),
+        throttleTimeSlot: 0,
+      })
     })
 
     it('should use UnprocessedKeys for next request', () => {

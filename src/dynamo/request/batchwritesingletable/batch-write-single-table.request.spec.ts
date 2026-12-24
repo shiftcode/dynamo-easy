@@ -1,5 +1,6 @@
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
 import { Organization } from '../../../../test/models'
+import { BatchWriteUnprocessedItemsError } from '../../batchwrite/batch-write-unprocessed-items.error'
 import { getTableName } from '../../get-table-name.function'
 import { BatchWriteSingleTableRequest } from './batch-write-single-table.request'
 
@@ -147,7 +148,7 @@ describe('batch write single table request', () => {
 
     it('should retry when unprocessed items are returned', async () => {
       request.put([item])
-      await request.exec(<any>generatorMock)
+      await request.exec({ backoffTimer: generatorMock })
 
       // only one instance of the generator should be created
       expect(generatorMock).toHaveBeenCalledTimes(1)
@@ -157,11 +158,22 @@ describe('batch write single table request', () => {
       expect(batchWriteItemMock).toHaveBeenCalledTimes(3)
     })
 
+    it('should reject with the unprocessed items after maxRetries follow-up requests', async () => {
+      request.put([item])
+      const error: unknown = await request
+        .exec({ backoffTimer: generatorMock, maxRetries: 1 })
+        .catch((err: unknown) => err)
+
+      expect(error).toBeInstanceOf(BatchWriteUnprocessedItemsError)
+      expect((<BatchWriteUnprocessedItemsError>error).unprocessedItems).toEqual(output.UnprocessedItems)
+      expect(batchWriteItemMock).toHaveBeenCalledTimes(2)
+    })
+
     it('should keep other params in additional calls', async () => {
       request.put([item])
       request.returnConsumedCapacity(DynamoDB.ReturnConsumedCapacity.TOTAL)
       request.returnItemCollectionMetrics(DynamoDB.ReturnItemCollectionMetrics.SIZE)
-      await request.exec(<any>generatorMock)
+      await request.exec({ backoffTimer: generatorMock })
 
       expect(batchWriteItemMock).toHaveBeenCalledTimes(3)
       const paramsThirdCall = <DynamoDB.BatchWriteItemInput>batchWriteItemMock.mock.calls[2][0].input

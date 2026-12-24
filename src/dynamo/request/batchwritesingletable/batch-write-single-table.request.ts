@@ -2,12 +2,12 @@
  * @module store-requests
  */
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
-import { randomExponentialBackoffTimer } from '../../../helper/random-exponential-backoff-timer.generator'
+import { BatchRetryOptions } from '../../batch-retry-options.model'
 import { createLogger, Logger } from '../../../logger/logger'
 import { createToKeyFn, toDb } from '../../../mapper/mapper'
 import { ModelConstructor } from '../../../model/model-constructor'
 import { batchWriteItemsWriteAll } from '../../batchwrite/batch-write-utils'
-import { BATCH_WRITE_DEFAULT_TIME_SLOT, BATCH_WRITE_MAX_REQUEST_ITEM_COUNT } from '../../batchwrite/batch-write.const'
+import { BATCH_WRITE_MAX_REQUEST_ITEM_COUNT } from '../../batchwrite/batch-write.const'
 import { BaseRequest } from '../base.request'
 
 /**
@@ -56,30 +56,25 @@ export class BatchWriteSingleTableRequest<T, T2 = T> extends BaseRequest<
 
   /**
    * execute the request
-   * @param backoffTimer when unprocessed items are returned the next value of backoffTimer is used to determine how many time slots to wait before doing the next request
-   * @param throttleTimeSlot the duration of a time slot in ms
+   * @param options options for the follow-up requests in case of unprocessed items
    */
-  exec(backoffTimer = randomExponentialBackoffTimer, throttleTimeSlot = BATCH_WRITE_DEFAULT_TIME_SLOT): Promise<void> {
+  exec(options?: BatchRetryOptions): Promise<void> {
     this.logger.debug('starting batchWriteItem')
-    return this.write(backoffTimer, throttleTimeSlot).then(() => {
+    return this.write(options).then(() => {
       return
     })
   }
 
   /**
    * execute the request and return the full response
-   * @param backoffTimer when unprocessed items are returned the next value of backoffTimer is used to determine how many time slots to wait before doing the next request
-   * @param throttleTimeSlot the duration of a time slot in ms
+   * @param options options for the follow-up requests in case of unprocessed items
    */
-  execFullResponse(
-    backoffTimer = randomExponentialBackoffTimer,
-    throttleTimeSlot = BATCH_WRITE_DEFAULT_TIME_SLOT,
-  ): Promise<DynamoDB.BatchWriteItemCommandOutput> {
-    return this.write(backoffTimer, throttleTimeSlot)
+  execFullResponse(options?: BatchRetryOptions): Promise<DynamoDB.BatchWriteItemCommandOutput> {
+    return this.write(options)
   }
 
-  private write(backoffTimer: () => IterableIterator<number>, throttleTimeSlot: number) {
-    return batchWriteItemsWriteAll(this.client, { ...this.params }, backoffTimer(), throttleTimeSlot)
+  private write(options?: BatchRetryOptions) {
+    return batchWriteItemsWriteAll(this.client, { ...this.params }, options)
   }
 
   private createDeleteRequest = (item: Partial<T>): DynamoDB.WriteRequest => ({

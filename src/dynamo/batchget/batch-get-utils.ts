@@ -3,8 +3,14 @@
  */
 import * as DynamoDB from '@aws-sdk/client-dynamodb'
 import { promiseDelay } from '../../helper/promise-delay.function'
+import { randomExponentialBackoffTimer } from '../../helper/random-exponential-backoff-timer.generator'
+import { BatchRetryOptions } from '../batch-retry-options.model'
 import { BatchGetUnprocessedKeysError } from './batch-get-unprocessed-keys.error'
-import { BATCH_GET_DEFAULT_MAX_DELAY, BATCH_GET_DEFAULT_MAX_RETRIES } from './batch-get.const'
+import {
+  BATCH_GET_DEFAULT_MAX_DELAY,
+  BATCH_GET_DEFAULT_MAX_RETRIES,
+  BATCH_GET_DEFAULT_TIME_SLOT,
+} from './batch-get.const'
 
 /**
  * Function which executes batchGetItem operations until all given items (as params) are processed (fetched).
@@ -14,19 +20,30 @@ import { BATCH_GET_DEFAULT_MAX_DELAY, BATCH_GET_DEFAULT_MAX_RETRIES } from './ba
  * AWS recommends exponential backoff. @see https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchGetItem.html
  * @param client
  * @param params containing the keys per table to create the batchGet operation
- * @param backoffTimer used to determine how many time slots the follow-up request should be delayed
- * @param throttleTimeSlot used to calculate the effective wait time
- * @param maxDelay upper bound in ms for a single delay between follow-up requests
- * @param maxRetries max number of follow-up requests. rejects with a {@link BatchGetUnprocessedKeysError} if there are still UnprocessedKeys afterwards
+ * @param options see {@link BatchRetryOptions}. rejects with a {@link BatchGetUnprocessedKeysError} if there are still unprocessed keys after `maxRetries` follow-up requests
  * @hidden
  */
 export function batchGetItemsFetchAll(
   client: DynamoDB.DynamoDBClient,
   params: DynamoDB.BatchGetItemInput,
+  options: BatchRetryOptions = {},
+): Promise<DynamoDB.BatchGetItemOutput> {
+  const {
+    backoffTimer = randomExponentialBackoffTimer,
+    throttleTimeSlot = BATCH_GET_DEFAULT_TIME_SLOT,
+    maxDelay = BATCH_GET_DEFAULT_MAX_DELAY,
+    maxRetries = BATCH_GET_DEFAULT_MAX_RETRIES,
+  } = options
+  return fetchAll(client, params, backoffTimer(), throttleTimeSlot, maxDelay, maxRetries)
+}
+
+function fetchAll(
+  client: DynamoDB.DynamoDBClient,
+  params: DynamoDB.BatchGetItemInput,
   backoffTimer: IterableIterator<number>,
   throttleTimeSlot: number,
-  maxDelay = BATCH_GET_DEFAULT_MAX_DELAY,
-  maxRetries = BATCH_GET_DEFAULT_MAX_RETRIES,
+  maxDelay: number,
+  maxRetries: number,
 ): Promise<DynamoDB.BatchGetItemOutput> {
   return client.send(new DynamoDB.BatchGetItemCommand(params)).then((response) => {
     if (hasUnprocessedKeys(response)) {
@@ -40,8 +57,8 @@ export function batchGetItemsFetchAll(
           .then(promiseDelay(Math.min(backoffTimer.next().value * throttleTimeSlot, maxDelay)))
           .then((UnprocessedKeys) => {
             const nextParams = { ...params, RequestItems: UnprocessedKeys }
-            // call recursively batchGetItemsFetchAll with the returned UnprocessedItems params
-            return batchGetItemsFetchAll(client, nextParams, backoffTimer, throttleTimeSlot, maxDelay, maxRetries - 1)
+            // call recursively with the returned UnprocessedItems params
+            return fetchAll(client, nextParams, backoffTimer, throttleTimeSlot, maxDelay, maxRetries - 1)
           })
           .then(combineBatchGetResponses(response), (err: unknown) => {
             if (err instanceof BatchGetUnprocessedKeysError) {

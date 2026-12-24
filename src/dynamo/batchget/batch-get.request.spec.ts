@@ -144,7 +144,7 @@ describe('batch get', () => {
     })
 
     it('[execNoMap] should backoff and retry when UnprocessedItems are returned', async () => {
-      const result = await request.execNoMap(generatorMock)
+      const result = await request.execNoMap({ backoffTimer: generatorMock })
       expect(nextSpyFn).toHaveBeenCalledTimes(1)
       expect(batchGetItemsMock).toHaveBeenCalledTimes(2)
       expect(result).toBeDefined()
@@ -158,7 +158,7 @@ describe('batch get', () => {
     })
 
     it('[execFullResponse] should backoff and retry when UnprocessedItems are returned', async () => {
-      const result = await request.execFullResponse(generatorMock)
+      const result = await request.execFullResponse({ backoffTimer: generatorMock })
       expect(nextSpyFn).toHaveBeenCalledTimes(1)
       expect(batchGetItemsMock).toHaveBeenCalledTimes(2)
       expect(result).toBeDefined()
@@ -172,7 +172,7 @@ describe('batch get', () => {
     })
 
     it('[exec] should backoff and retry when UnprocessedItems are returned', async () => {
-      const result = await request.exec(generatorMock)
+      const result = await request.exec({ backoffTimer: generatorMock })
       expect(nextSpyFn).toHaveBeenCalledTimes(1)
       expect(batchGetItemsMock).toHaveBeenCalledTimes(2)
       expect(result).toBeDefined()
