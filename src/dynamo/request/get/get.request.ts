@@ -40,7 +40,7 @@ export class GetRequest<T, T2 extends Partial<T> = T> extends StandardRequest<
    * Specifies the list of model attributes to be returned from the table instead of returning the entire document
    * @param attributesToGet List of model attributes to be returned
    */
-  projectionExpression(...attributesToGet: Array<keyof T | string>): this {
+  projectionExpression(...attributesToGet: Array<keyof T | string>): GetRequest<T, Partial<T>> {
     addProjectionExpressionParam(attributesToGet, this.params, this.metadata)
     return this
   }

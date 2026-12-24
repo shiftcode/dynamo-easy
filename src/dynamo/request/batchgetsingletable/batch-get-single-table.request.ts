@@ -52,7 +52,7 @@ export class BatchGetSingleTableRequest<T, T2 extends Partial<T> = T> extends Ba
    * Specifies the list of model attributes to be returned from the table instead of returning the entire document
    * @param attributesToGet List of model attributes to be returned
    */
-  projectionExpression(...attributesToGet: Array<keyof T | string>): this {
+  projectionExpression(...attributesToGet: Array<keyof T | string>): BatchGetSingleTableRequest<T, Partial<T>> {
     addProjectionExpressionParam(attributesToGet, this.params.RequestItems[this.tableName], this.metadata)
     return this
   }

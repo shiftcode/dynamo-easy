@@ -54,6 +54,10 @@ export default defineConfig(
       '@typescript-eslint/no-inferrable-types': ['error', { ignoreParameters: true }],
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': 'off',
+      // off: the rule only compares the class name and ignores type arguments.
+      // its autofix would e.g. rewrite `projectionExpression(): GetRequest<T, Partial<T>>` to `this`
+      // and therefore silently breaking the intended result type
+      '@typescript-eslint/prefer-return-this-type': 'off',
     },
   },
 
