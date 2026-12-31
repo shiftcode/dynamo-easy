@@ -19,7 +19,7 @@ import { Attribute, Attributes, NullAttribute } from './type/attribute.type'
 import { Binary } from './type/binary.type'
 import { NullType } from './type/null.type'
 import { UndefinedType } from './type/undefined.type'
-import { getPropertyPath, typeOf, typeOfFromDb } from './util'
+import { assertKnownAttribute, getPropertyPath, typeOf, typeOfFromDb } from './util'
 
 /**
  * @hidden
@@ -303,6 +303,8 @@ export function fromDb<T>(attributeMap: Attributes<T>, modelConstructor?: ModelC
         /*
          * 3a) property metadata is defined
          */
+        // (checked here too, a custom mapper must not receive an unknown attribute value)
+        assertKnownAttribute(attributeValue, attributeName)
         if (propertyMetadata.mapper && !isNullAttribute(attributeValue)) {
           // custom mapper
           modelValue = propertyMetadata.mapper().fromDb(attributeValue, propertyMetadata)
@@ -311,6 +313,7 @@ export function fromDb<T>(attributeMap: Attributes<T>, modelConstructor?: ModelC
         }
       }
     } else {
+      assertKnownAttribute(attributeValue, attributeName)
       modelValue = fromDbOne(attributeValue)
     }
 
@@ -331,6 +334,7 @@ export function fromDbOne<T>(attributeValue: Attribute, propertyMetadata?: Prope
     // NULL is always mapped to null (regardless of explicit type)
     return <T>NullMapper.fromDb(attributeValue)
   }
+  assertKnownAttribute(attributeValue, propertyMetadata?.nameDb)
   const explicitType: AttributeValueType | null = hasType(propertyMetadata) ? propertyMetadata.typeInfo.type : null
   const type: AttributeValueType = explicitType || typeOfFromDb(attributeValue)
 

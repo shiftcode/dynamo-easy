@@ -1,13 +1,16 @@
 import { Employee } from '../../test/models'
 import { Binary } from './type/binary.type'
 import { NullType } from './type/null.type'
+import { $UnknownAttribute, Attribute } from './type/attribute.type'
 import { UndefinedType } from './type/undefined.type'
 import {
+  assertKnownAttribute,
   detectCollectionTypeFromValue,
   detectType,
   isBinary,
   isCollection,
   isHomogeneous,
+  isUnknownAttribute,
   isSet,
   typeName,
   typeOf,
@@ -347,6 +350,57 @@ describe('Util', () => {
         expect(homogeneous).toBeFalsy()
         expect(type).toBeUndefined()
       })
+    })
+  })
+
+  describe('isUnknownAttribute', () => {
+    it('returns true for $unknown attribute', () => {
+      expect(isUnknownAttribute({ $unknown: ['FOO', 'bar'] })).toBe(true)
+    })
+
+    it.each<[string, Attribute | null | undefined]>([
+      ['null', null],
+      ['undefined', undefined],
+      ['S', { S: 'foo' }],
+      ['N', { N: '1' }],
+      ['BOOL', { BOOL: false }],
+      ['NULL', { NULL: true }],
+      ['SS', { SS: ['foo'] }],
+      ['M', { M: { a: { $unknown: ['FOO', 'bar'] } } }],
+      ['L', { L: [{ $unknown: ['FOO', 'bar'] }] }],
+    ])('returns false for %s (does not look into nested values)', (_, attributeValue) => {
+      expect(isUnknownAttribute(attributeValue)).toBe(false)
+    })
+  })
+
+  describe('assertKnownAttribute', () => {
+    const unknownAttr: $UnknownAttribute = { $unknown: ['FOO', 'bar'] }
+
+    it.each<[string, Attribute | null | undefined]>([
+      ['null', null],
+      ['undefined', undefined],
+      ['S', { S: 'foo' }],
+      ['NULL', { NULL: true }],
+      ['M with nested $unknown', { M: { a: unknownAttr } }],
+      ['L with nested $unknown', { L: [unknownAttr] }],
+    ])('does not throw for %s (does not look into nested values)', (_, attributeValue) => {
+      expect(() => {
+        assertKnownAttribute(attributeValue, 'prop')
+      }).not.toThrow()
+    })
+
+    it('throws with type and name for $unknown attribute', () => {
+      expect(() => {
+        assertKnownAttribute(unknownAttr, 'prop')
+      }).toThrow(
+        "unknown attribute value type 'FOO' at 'prop' (not supported by the used @aws-sdk/client-dynamodb version)",
+      )
+    })
+
+    it('throws without name', () => {
+      expect(() => {
+        assertKnownAttribute(unknownAttr)
+      }).toThrow("unknown attribute value type 'FOO' (not supported by the used @aws-sdk/client-dynamodb version)")
     })
   })
 })

@@ -8,7 +8,7 @@ import { isString } from '../helper/is-string.function'
 import { ModelConstructor } from '../model/model-constructor'
 import { AttributeCollectionType, AttributeType } from './type/attribute-type.type'
 import { AttributeValueType } from './type/attribute-value-type.type'
-import { Attribute } from './type/attribute.type'
+import { $UnknownAttribute, Attribute } from './type/attribute.type'
 import { Binary } from './type/binary.type'
 import { NullType } from './type/null.type'
 import { UndefinedType } from './type/undefined.type'
@@ -209,6 +209,28 @@ export function typeOfFromDb(attributeValue?: Attribute): AttributeValueType {
   }
 
   throw new Error(`could not resolve the dynamo db type for attribute value ${attributeValue}`)
+}
+
+/**
+ * the SDK returns `{ $unknown: [type, value] }` for attribute value types it doesn't know
+ * @hidden
+ */
+export function isUnknownAttribute(attributeValue: Attribute | null | undefined): attributeValue is $UnknownAttribute {
+  return !!attributeValue && '$unknown' in attributeValue
+}
+
+/**
+ * throws if the given attribute value is an `$unknown` attribute value (does not look into nested values).
+ * Such a value can't be mapped, ignoring it would drop it when the item is written back.
+ * @param name name (or path) of the attribute, only used for the error message
+ * @hidden
+ */
+export function assertKnownAttribute(attributeValue: Attribute | null | undefined, name?: string): void {
+  if (isUnknownAttribute(attributeValue)) {
+    throw new Error(
+      `unknown attribute value type '${attributeValue.$unknown[0]}'${name ? ` at '${name}'` : ''} (not supported by the used @aws-sdk/client-dynamodb version)`,
+    )
+  }
 }
 
 /**
